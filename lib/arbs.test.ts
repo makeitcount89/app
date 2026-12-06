@@ -46,6 +46,8 @@ test("edge over the next best bookmaker", () => {
   assert.ok(Math.abs(home.edgePct! - 15) < 1e-9); // 2.3 / 2.0
   assert.equal(away.bookmaker, "C");
   assert.equal(away.nextBest?.price, 1.8);
+  assert.deepEqual(home.others?.map((o) => [o.bookmaker, o.price]), [["B", 2.0], ["C", 1.95]]);
+  assert.deepEqual(away.others?.map((o) => o.bookmaker), ["B", "A"]);
 
   // Only one bookmaker prices the outcome: no edge.
   const [solo] = findArbs([ev([book("a", 2.3, 1.7), { key: "b", title: "B", markets: [{ key: "h2h", outcomes: [{ name: "Away", price: 1.9 }] }] }])], "X");

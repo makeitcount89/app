@@ -137,3 +137,14 @@ footer { margin-top: 32px; display: grid; gap: 8px; }
   background: var(--bg); color: var(--accent); cursor: pointer; font-weight: 600; font-size: 13.5px;
 }
 .picker + .picker { margin-top: 12px; }
+
+.others-btn {
+  display: inline-flex; align-items: baseline; gap: 2px; background: none; border: 0; padding: 2px 4px;
+  margin: -2px -4px; border-radius: 6px; cursor: pointer; text-align: right;
+}
+.others-btn:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.caret { margin-left: 4px; color: var(--accent); font-size: 11px; }
+.others-row > td { padding: 4px 8px 12px 24px; background: color-mix(in srgb, var(--accent) 4%, transparent); }
+table.others { width: auto; min-width: 420px; margin: 0; }
+table.others th, table.others td { padding: 4px 10px; font-size: 13.5px; }
+table.others tr.best td { font-weight: 600; }

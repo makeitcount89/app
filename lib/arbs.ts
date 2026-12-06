@@ -24,8 +24,8 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
 
   for (const ev of events) {
     for (const market of MARKETS) {
-      // groupKey -> side -> best and runner-up legs
-      const groups = new Map<string, Map<string, { best: Leg; second?: Leg }>>();
+      // groupKey -> side -> every bookmaker's price for that outcome
+      const groups = new Map<string, Map<string, Leg[]>>();
       const h2hSides = new Set<string>();
 
       for (const book of ev.bookmakers) {
@@ -66,10 +66,9 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
 
           let group = groups.get(groupKey);
           if (!group) groups.set(groupKey, (group = new Map()));
-          const cur = group.get(side);
-          if (!cur) group.set(side, { best: leg });
-          else if (leg.effectivePrice > cur.best.effectivePrice) group.set(side, { best: leg, second: cur.best });
-          else if (!cur.second || leg.effectivePrice > cur.second.effectivePrice) cur.second = leg;
+          const list = group.get(side);
+          if (list) list.push(leg);
+          else group.set(side, [leg]);
         }
       }
 
@@ -77,17 +76,26 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
         const needed = market === "h2h" ? h2hSides.size : 2;
         if (needed < 2 || group.size !== needed) continue;
 
-        const legs = [...group.values()].map(({ best, second }): Leg =>
-          second
-            ? {
-                ...best,
-                nextBest: { bookmaker: second.bookmaker, price: second.price, effectivePrice: second.effectivePrice },
-                edgePct: (best.effectivePrice / second.effectivePrice - 1) * 100,
-              }
-            : best,
-        );
-        const implied = legs.reduce((s, l) => s + 1 / l.effectivePrice, 0);
+        // Best price first; ties keep the bookmakers' original order.
+        const sides = [...group.values()].map((list) => [...list].sort((a, b) => b.effectivePrice - a.effectivePrice));
+        const implied = sides.reduce((s, list) => s + 1 / list[0].effectivePrice, 0);
         if (implied >= 1) continue;
+
+        const legs = sides.map(([best, ...rest]): Leg => {
+          if (rest.length === 0) return best;
+          const others = rest.map((o) => ({
+            bookmaker: o.bookmaker,
+            price: o.price,
+            effectivePrice: o.effectivePrice,
+            lastUpdate: o.lastUpdate,
+          }));
+          return {
+            ...best,
+            nextBest: others[0],
+            edgePct: (best.effectivePrice / others[0].effectivePrice - 1) * 100,
+            others,
+          };
+        });
 
         let marketLabel = "Head to head";
         if (market === "spreads") marketLabel = `Line: ${ev.home_team} ${fmtPoint(Number(groupKey))}`;

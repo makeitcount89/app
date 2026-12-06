@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg } from "../lib/types";
@@ -399,7 +399,49 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
   );
 }
 
+/** Every bookmaker's odds for one outcome, best first, with how far each is below the best. */
+function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
+  const rows = [
+    { bookmaker: leg.bookmaker, price: leg.price, effectivePrice: leg.effectivePrice, lastUpdate: leg.lastUpdate, best: true },
+    ...(leg.others ?? []).map((o) => ({ ...o, best: false })),
+  ];
+  return (
+    <table className="others">
+      <thead>
+        <tr>
+          <th>{leg.outcome}: all bookmakers</th>
+          <th className="num">Odds</th>
+          <th className="num">vs best</th>
+          <th className="num">Updated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((o) => (
+          <tr key={o.bookmaker} className={o.best ? "best" : ""}>
+            <td>
+              {o.bookmaker}
+              {o.best && <span className="muted small"> · used in this arb</span>}
+            </td>
+            <td className="num">
+              {o.price.toFixed(2)}
+              {o.effectivePrice !== o.price && <span className="muted small"> ({o.effectivePrice.toFixed(3)})</span>}
+            </td>
+            <td className="num">{o.best ? "best" : `${((o.effectivePrice / leg.effectivePrice - 1) * 100).toFixed(1)}%`}</td>
+            <td className="num">
+              <PriceAge iso={o.lastUpdate} now={now} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function PlanTable({ title, note, legs, plan, now }: { title: string; note?: string; legs: Leg[]; plan: StakePlan; now: number | null }) {
+  const [shown, setShown] = useState<string[]>([]);
+  const toggle = (outcome: string) =>
+    setShown((s) => (s.includes(outcome) ? s.filter((o) => o !== outcome) : [...s, outcome]));
+
   return (
     <section>
       <h3>{title}</h3>
@@ -425,8 +467,10 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
         <tbody>
           {legs.map((l, i) => {
             const r = plan.rows[i];
+            const isOpen = shown.includes(l.outcome);
             return (
-              <tr key={l.outcome}>
+              <Fragment key={l.outcome}>
+              <tr>
                 <td>{l.outcome}</td>
                 <td>{l.bookmaker}</td>
                 <td className="num">
@@ -439,8 +483,20 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
                   )}
                 </td>
                 <td className="num">
-                  <Edge leg={l} legs={legs} />
-                  {l.nextBest && <span className="muted small next"> vs {l.nextBest.price.toFixed(2)}</span>}
+                  {l.others?.length ? (
+                    <button
+                      className="others-btn"
+                      onClick={() => toggle(l.outcome)}
+                      aria-expanded={isOpen}
+                      title={isOpen ? "Hide other bookmakers" : `Show all ${l.others.length + 1} bookmakers' odds for ${l.outcome}`}
+                    >
+                      <Edge leg={l} legs={legs} />
+                      <span className="muted small next"> vs {l.nextBest!.price.toFixed(2)}</span>
+                      <span className="caret">{isOpen ? "▴" : "▾"}</span>
+                    </button>
+                  ) : (
+                    <Edge leg={l} legs={legs} />
+                  )}
                 </td>
                 <td className="num">
                   <PriceAge iso={l.lastUpdate} now={now} />
@@ -449,6 +505,14 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
                 <td className="num">{money(r.payout)}</td>
                 <td className={`num ${r.profit > 0.004 ? "pos" : r.profit < -0.004 ? "neg" : ""}`}>{signedMoney(r.profit)}</td>
               </tr>
+              {isOpen && l.others && (
+                <tr className="others-row">
+                  <td colSpan={8}>
+                    <OtherOdds leg={l} now={now} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>

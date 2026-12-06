@@ -27,6 +27,13 @@ export interface ApiEvent {
 
 export type MarketKey = "h2h" | "spreads" | "totals";
 
+export interface OtherPrice {
+  bookmaker: string;
+  price: number;
+  effectivePrice: number;
+  lastUpdate?: string;
+}
+
 /** One bet in an arb: the best available price for one outcome. */
 export interface Leg {
   outcome: string; // e.g. "Houston Rockets", "Phoenix Suns +6.5", "Over 221.5"
@@ -38,8 +45,10 @@ export interface Leg {
   // The next best price for this outcome at a different bookmaker, and how
   // far above it this price is: (effective / next effective − 1) × 100.
   // Missing when no other bookmaker offers the outcome.
-  nextBest?: { bookmaker: string; price: number; effectivePrice: number };
+  nextBest?: OtherPrice;
   edgePct?: number;
+  // Every other bookmaker's price for this outcome, best first.
+  others?: OtherPrice[];
 }
 
 export interface Arb {
