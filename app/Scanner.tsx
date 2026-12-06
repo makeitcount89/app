@@ -30,6 +30,34 @@ function startTime(iso: string) {
   });
 }
 
+// Prices older than this are highlighted: the bookmaker may have moved them.
+const STALE_MINUTES = 15;
+
+function shortAge(iso: string, now: number) {
+  const min = Math.max(0, Math.floor((now - Date.parse(iso)) / 60000));
+  if (min < 1) return "<1m";
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h ${min % 60}m`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+/** How long ago the bookmaker's price was last updated, e.g. "4m". */
+function PriceAge({ iso, now }: { iso?: string; now: number | null }) {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return <span className="age muted">?</span>;
+  if (now === null) return <span className="age" />;
+  const stale = now - Date.parse(iso) > STALE_MINUTES * 60000;
+  return (
+    <span
+      className={`age ${stale ? "stale" : ""}`}
+      title={`Price last updated ${new Date(iso).toLocaleString("en-AU")}`}
+      suppressHydrationWarning
+    >
+      {shortAge(iso, now)}
+    </span>
+  );
+}
+
 function ago(iso: string | null, now: number) {
   if (!iso) return "never";
   const min = Math.round((now - Date.parse(iso)) / 60000);
@@ -129,12 +157,13 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                       <span>{l.outcome}</span>
                       <strong>{l.price.toFixed(2)}</strong>
                       <span className="book">{l.bookmaker}</span>
+                      <PriceAge iso={l.lastUpdate} now={now} />
                     </span>
                   ))}
                 </span>
                 {a.profitPct > suspiciousPct && <span className="flag" title="Unusually high: check the odds are still live before betting">check odds</span>}
               </button>
-              {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />}
+              {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />}
             </li>
           ))}
         </ol>
@@ -151,7 +180,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
         </p>
         <p>
           Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
-          placing, and place the longest odds first. Betfair odds are shown as listed; stakes and profits allow for
+          placing, and place the longest odds first. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
+          are highlighted. Betfair odds are shown as listed; stakes and profits allow for
           5% commission. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
         </p>
       </footer>
@@ -165,9 +195,10 @@ interface DetailProps {
   setBankroll: (n: number) => void;
   step: number;
   setStep: (n: number) => void;
+  now: number | null;
 }
 
-function Detail({ arb, bankroll, setBankroll, step, setStep }: DetailProps) {
+function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps) {
   const prices = arb.legs.map((l) => l.effectivePrice);
   const valid = bankroll > 0;
   const even = valid ? equalProfit(prices, bankroll, step) : null;
@@ -205,6 +236,7 @@ function Detail({ arb, bankroll, setBankroll, step, setStep }: DetailProps) {
             title="Recommended: same profit whatever happens"
             legs={arb.legs}
             plan={even}
+            now={now}
           />
           <PlanTable
             title={`Break even if ${longLeg.outcome} wins (the least likely result)`}
@@ -215,6 +247,7 @@ function Detail({ arb, bankroll, setBankroll, step, setStep }: DetailProps) {
             }
             legs={arb.legs}
             plan={longshot}
+            now={now}
           />
         </div>
       )}
@@ -222,7 +255,7 @@ function Detail({ arb, bankroll, setBankroll, step, setStep }: DetailProps) {
   );
 }
 
-function PlanTable({ title, note, legs, plan }: { title: string; note?: string; legs: Leg[]; plan: StakePlan }) {
+function PlanTable({ title, note, legs, plan, now }: { title: string; note?: string; legs: Leg[]; plan: StakePlan; now: number | null }) {
   return (
     <section>
       <h3>{title}</h3>
@@ -238,6 +271,7 @@ function PlanTable({ title, note, legs, plan }: { title: string; note?: string; 
             <th>If this wins</th>
             <th>Bookmaker</th>
             <th className="num">Odds</th>
+            <th className="num" title="How long ago the bookmaker last updated this price">Updated</th>
             <th className="num">Stake</th>
             <th className="num">Return</th>
             <th className="num">Profit</th>
@@ -259,6 +293,9 @@ function PlanTable({ title, note, legs, plan }: { title: string; note?: string; 
                     </span>
                   )}
                 </td>
+                <td className="num">
+                  <PriceAge iso={l.lastUpdate} now={now} />
+                </td>
                 <td className="num">{money(r.stake)}</td>
                 <td className="num">{money(r.payout)}</td>
                 <td className={`num ${r.profit > 0.004 ? "pos" : r.profit < -0.004 ? "neg" : ""}`}>{signedMoney(r.profit)}</td>
@@ -268,7 +305,7 @@ function PlanTable({ title, note, legs, plan }: { title: string; note?: string; 
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={3}>Total staked</td>
+            <td colSpan={4}>Total staked</td>
             <td className="num">{money(plan.totalStake)}</td>
             <td colSpan={2} />
           </tr>
