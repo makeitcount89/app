@@ -1,0 +1,240 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
+import type { Arb, Leg } from "../lib/types";
+import type { Scan } from "../lib/odds";
+import { refreshOdds } from "./actions";
+
+interface Props {
+  scan: Scan;
+  defaultBankroll: number;
+  rounding: number;
+  suspiciousPct: number;
+  minRefreshMinutes: number;
+}
+
+const money = (n: number) =>
+  (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signedMoney = (n: number) => (n > 0.004 ? "+" : "") + money(n);
+const pct = (n: number) => `${n.toFixed(2)}%`;
+
+function startTime(iso: string) {
+  return new Date(iso).toLocaleString("en-AU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function ago(iso: string | null, now: number) {
+  if (!iso) return "never";
+  const min = Math.round((now - Date.parse(iso)) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  return `${h} h ${min % 60} min ago`;
+}
+
+export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct, minRefreshMinutes }: Props) {
+  const [now, setNow] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [bankroll, setBankroll] = useState(defaultBankroll);
+  const [pending, startTransition] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Hide games that have started: pre-match odds no longer apply.
+  const arbs = now === null ? scan.arbs : scan.arbs.filter((a) => Date.parse(a.commenceTime) > now);
+  const started = scan.arbs.length - arbs.length;
+
+  const refresh = () =>
+    startTransition(async () => {
+      const r = await refreshOdds();
+      setMessage(r.message);
+    });
+
+  return (
+    <main>
+      <header>
+        <div>
+          <h1>Arb scanner</h1>
+          <p className="muted">
+            {scan.sample ? (
+              <>Sample data. Set <code>ODDS_API_KEY</code> to scan live odds.</>
+            ) : (
+              <>
+                Odds updated <span suppressHydrationWarning>{now ? ago(scan.fetchedAt, now) : "…"}</span>
+                {scan.creditsRemaining !== null && <> · {scan.creditsRemaining.toLocaleString()} API credits left</>}
+              </>
+            )}
+          </p>
+        </div>
+        <div className="refresh">
+          <button onClick={refresh} disabled={pending || scan.sample}>
+            {pending ? "Refreshing…" : "Refresh odds"}
+          </button>
+          {message && <p className="muted small">{message}</p>}
+        </div>
+      </header>
+
+      {scan.error && <p className="error">{scan.error}</p>}
+
+      <p className="summary">
+        <strong>{arbs.length}</strong> arb{arbs.length === 1 ? "" : "s"} found, most profitable first
+        {started > 0 && <span className="muted"> · {started} hidden because the game has started</span>}
+      </p>
+
+      {arbs.length === 0 ? (
+        <p className="empty">No markets under 100% right now.</p>
+      ) : (
+        <ol className="arbs">
+          {arbs.map((a) => (
+            <li key={a.id} className={open === a.id ? "open" : ""}>
+              <button className="row" onClick={() => setOpen(open === a.id ? null : a.id)} aria-expanded={open === a.id}>
+                <span className="profit">
+                  {pct(a.profitPct)}
+                  <span className="muted small">market {pct(a.marketPct)}</span>
+                </span>
+                <span className="event">
+                  <span className="teams">
+                    {a.away} @ {a.home}
+                  </span>
+                  <span className="muted small">
+                    {a.sport} · {a.marketLabel} · <span suppressHydrationWarning>{startTime(a.commenceTime)}</span>
+                  </span>
+                </span>
+                <span className="legs">
+                  {a.legs.map((l) => (
+                    <span key={l.outcome} className="leg">
+                      <span>{l.outcome}</span>
+                      <strong>{l.price.toFixed(2)}</strong>
+                      <span className="book">{l.bookmaker}</span>
+                    </span>
+                  ))}
+                </span>
+                {a.profitPct > suspiciousPct && <span className="flag" title="Unusually high: check the odds are still live before betting">check odds</span>}
+              </button>
+              {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} rounding={rounding} />}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <footer className="muted small">
+        <p>
+          {scan.sports.map((s, i) => (
+            <span key={s.title} title={s.error}>
+              {i > 0 && " · "}
+              {s.title}: {s.error ?? `${s.events} games`}
+            </span>
+          ))}
+        </p>
+        <p>
+          Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
+          placing, and place the longest odds first. Betfair odds are shown as listed; stakes and profits allow for
+          5% commission. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
+        </p>
+      </footer>
+    </main>
+  );
+}
+
+function Detail({ arb, bankroll, setBankroll, rounding }: { arb: Arb; bankroll: number; setBankroll: (n: number) => void; rounding: number }) {
+  const prices = arb.legs.map((l) => l.effectivePrice);
+  const valid = bankroll > 0;
+  const even = valid ? equalProfit(prices, bankroll, rounding) : null;
+  const longshot = valid ? breakEvenLongshot(prices, bankroll, rounding) : null;
+  const longLeg = arb.legs[prices.indexOf(Math.max(...prices))];
+
+  return (
+    <div className="detail">
+      <label>
+        Amount to bet{" "}
+        <span className="money-input">
+          $
+          <input
+            type="number"
+            min={1}
+            step={10}
+            value={Number.isFinite(bankroll) ? bankroll : ""}
+            onChange={(e) => setBankroll(e.target.valueAsNumber)}
+          />
+        </span>
+      </label>
+      {even && longshot && (
+        <div className="plans">
+          <PlanTable
+            title="Recommended: same profit whatever happens"
+            legs={arb.legs}
+            plan={even}
+          />
+          <PlanTable
+            title={`Break even if ${longLeg.outcome} wins (the least likely result)`}
+            note="Puts just enough on the longest odds to get your money back, so the other results pay more."
+            legs={arb.legs}
+            plan={longshot}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanTable({ title, note, legs, plan }: { title: string; note?: string; legs: Leg[]; plan: StakePlan }) {
+  return (
+    <section>
+      <h3>{title}</h3>
+      {note && <p className="muted small">{note}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>If this wins</th>
+            <th>Bookmaker</th>
+            <th className="num">Odds</th>
+            <th className="num">Stake</th>
+            <th className="num">Return</th>
+            <th className="num">Profit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {legs.map((l, i) => {
+            const r = plan.rows[i];
+            return (
+              <tr key={l.outcome}>
+                <td>{l.outcome}</td>
+                <td>{l.bookmaker}</td>
+                <td className="num">
+                  {l.price.toFixed(2)}
+                  {l.effectivePrice !== l.price && (
+                    <span className="muted small" title="After exchange commission">
+                      {" "}
+                      ({l.effectivePrice.toFixed(3)})
+                    </span>
+                  )}
+                </td>
+                <td className="num">{money(r.stake)}</td>
+                <td className="num">{money(r.payout)}</td>
+                <td className={`num ${r.profit > 0.004 ? "pos" : r.profit < -0.004 ? "neg" : ""}`}>{signedMoney(r.profit)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={3}>Total staked</td>
+            <td className="num">{money(plan.totalStake)}</td>
+            <td colSpan={2} />
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  );
+}

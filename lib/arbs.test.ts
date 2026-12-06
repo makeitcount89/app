@@ -1,0 +1,121 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { findArbs } from "./arbs.ts";
+import { breakEvenLongshot, equalProfit } from "./stakes.ts";
+import type { ApiEvent } from "./types.ts";
+
+const ev = (bookmakers: ApiEvent["bookmakers"]): ApiEvent => ({
+  id: "e1",
+  sport_key: "x",
+  sport_title: "X",
+  commence_time: "2030-01-01T00:00:00Z",
+  home_team: "Home",
+  away_team: "Away",
+  bookmakers,
+});
+
+test("h2h arb across two bookmakers", () => {
+  const arbs = findArbs(
+    [
+      ev([
+        { key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 2.1 }, { name: "Away", price: 1.8 }] }] },
+        { key: "b", title: "B", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 2.05 }] }] },
+      ]),
+    ],
+    "X",
+  );
+  assert.equal(arbs.length, 1);
+  const [a] = arbs;
+  assert.deepEqual(a.legs.map((l) => [l.outcome, l.bookmaker, l.price]), [["Home", "A", 2.1], ["Away", "B", 2.05]]);
+  assert.ok(Math.abs(a.marketPct - (100 / 2.1 + 100 / 2.05)) < 1e-9);
+  assert.ok(a.profitPct > 0);
+});
+
+test("no arb when market % is 100 or more", () => {
+  const arbs = findArbs(
+    [ev([{ key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 1.9 }] }] }])],
+    "X",
+  );
+  assert.equal(arbs.length, 0);
+});
+
+test("soccer h2h needs the draw too", () => {
+  const arbs = findArbs(
+    [
+      ev([
+        { key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 3 }, { name: "Away", price: 3 }, { name: "Draw", price: 3.4 }] }] },
+        { key: "b", title: "B", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 3.2 }, { name: "Away", price: 3.1 }] }] },
+      ]),
+    ],
+    "X",
+  );
+  // 1/3.2 + 1/3.1 + 1/3.4 = 0.9293 → arb, with the draw from A
+  assert.equal(arbs.length, 1);
+  assert.equal(arbs[0].legs.length, 3);
+});
+
+test("spreads pair home -X with away +X, totals pair over/under at the same point", () => {
+  const arbs = findArbs(
+    [
+      ev([
+        {
+          key: "a",
+          title: "A",
+          markets: [
+            { key: "spreads", outcomes: [{ name: "Home", price: 2.1, point: -3.5 }, { name: "Away", price: 1.7, point: 3.5 }] },
+            { key: "totals", outcomes: [{ name: "Over", price: 2.1, point: 200.5 }, { name: "Under", price: 1.7, point: 200.5 }] },
+          ],
+        },
+        {
+          key: "b",
+          title: "B",
+          markets: [
+            // Away +4.5 must NOT pair with Home -3.5
+            { key: "spreads", outcomes: [{ name: "Home", price: 1.5, point: -4.5 }, { name: "Away", price: 2.5, point: 4.5 }] },
+            { key: "totals", outcomes: [{ name: "Over", price: 1.7, point: 200.5 }, { name: "Under", price: 2.05, point: 200.5 }] },
+          ],
+        },
+      ]),
+    ],
+    "X",
+  );
+  assert.deepEqual(arbs.map((a) => a.marketLabel), ["Total 200.5"]);
+});
+
+test("exchange commission reduces the odds", () => {
+  const book = (key: string, home: number, away: number) => ({
+    key,
+    title: key,
+    markets: [{ key: "h2h", outcomes: [{ name: "Home", price: home }, { name: "Away", price: away }] }],
+  });
+  // 1/2.05 + 1/2.0 = 0.9878: an arb at listed odds, but Betfair 2.05 pays 1.9975 after 5%.
+  assert.equal(findArbs([ev([book("betfair_ex_au", 2.05, 1.5), book("x", 1.5, 2.0)])], "X").length, 0);
+  assert.equal(findArbs([ev([book("sportsbet", 2.05, 1.5), book("x", 1.5, 2.0)])], "X").length, 1);
+});
+
+test("equal profit stakes", () => {
+  const p = equalProfit([2.1, 2.05], 200);
+  assert.deepEqual(p.rows.map((r) => r.stake), [99, 101]);
+  assert.equal(p.totalStake, 200);
+  for (const r of p.rows) assert.ok(r.profit > 0);
+});
+
+test("break-even on the longshot", () => {
+  const prices = [1.5, 3.4];
+  const p = breakEvenLongshot(prices, 200);
+  const [fav, long] = p.rows;
+  assert.ok(long.profit >= 0 && long.profit < 3.4, "longshot roughly breaks even");
+  assert.ok(fav.profit > equalProfit(prices, 200).rows[0].profit, "favourite pays more than the equal split");
+  assert.ok(Math.abs(p.totalStake - 200) <= 2);
+
+  const three = breakEvenLongshot([3.2, 3.1, 3.4], 200);
+  assert.ok(three.rows[2].profit >= 0);
+  assert.ok(Math.abs(three.rows[0].profit - three.rows[1].profit) < 4);
+});
+
+test("parses a real Odds API response", () => {
+  const data: ApiEvent[] = JSON.parse(readFileSync(new URL("../data/sample-nba.json", import.meta.url), "utf8"));
+  const arbs = findArbs(data, "NBA");
+  for (const a of arbs) assert.ok(a.marketPct < 100);
+});

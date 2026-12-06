@@ -1,0 +1,38 @@
+# Arb scanner
+
+Finds sports betting arbitrage: markets where backing every outcome at the best price across bookmakers adds up to less than 100%. Shows them most profitable first, and works out stakes when you click one. Built with Next.js for Vercel, using odds from [The Odds API](https://the-odds-api.com).
+
+## What it shows
+
+- **List:** every arb across the sports in `config.ts`, sorted by profit. Each row shows the bookmaker and odds for each outcome. Head to head, line (spreads) and totals markets are all checked. Games that have started are hidden.
+- **Click a row** for stakes on the amount you enter (default $200):
+  - **Same profit whatever happens:** the bankroll split so every result pays the same.
+  - **Break even on the least likely result:** just enough on the longest odds to get your money back if it wins, with the rest split so the other results pay more.
+- Stakes are rounded to whole dollars, and the profits shown are for the rounded stakes.
+- Betfair odds are reduced by 5% commission before anything is calculated.
+- Arbs over 10% profit are flagged: they are usually stale or mispriced odds.
+
+## API credits
+
+Each odds request costs **markets × regions** credits, and only sports that are in season are requested. With the default config, one full scan costs about 36 credits. The free plan gives 500 a month, so:
+
+- Odds are cached for `CACHE_MINUTES` (default 60). The API is only called when someone opens the page after the cache has expired, or clicks **Refresh odds**.
+- **Refresh odds** is ignored if the odds are less than 5 minutes old.
+- The page shows how many credits are left.
+
+To spend fewer credits, remove sports or regions in `config.ts`, or drop `spreads`/`totals` from `MARKETS`.
+
+## Setup
+
+1. Import the repo in Vercel.
+2. Add the environment variable `ODDS_API_KEY` with your Odds API key. Optionally add `CACHE_MINUTES`.
+3. Deploy. Building doesn't call the API.
+
+## Local development
+
+```bash
+npm install
+cp .env.example .env.local   # add ODDS_API_KEY, or leave it empty to use the NBA sample
+npm run dev
+npm test
+```
