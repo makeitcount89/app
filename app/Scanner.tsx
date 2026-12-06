@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg } from "../lib/types";
-import type { Scan, SportOption } from "../lib/odds";
+import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
 import { refreshOdds } from "./actions";
 
 interface Props {
@@ -152,6 +152,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
       {scan.error && <p className="error">{scan.error}</p>}
 
       <SportPicker options={scan.options} selected={scan.selected} />
+      {scan.selected.length > 0 && <BookmakerPicker books={scan.bookmakers} excluded={scan.excludedBooks} />}
 
       {scan.selected.length === 0 ? (
         <p className="empty">Pick the sports to scan above, then press Scan.</p>
@@ -281,6 +282,62 @@ function SportPicker({ options, selected }: { options: SportOption[]; selected: 
             : `Up to ${cost} credits per scan. Sports scanned recently come from the cache for free.`}
         </span>
       </div>
+    </section>
+  );
+}
+
+/**
+ * Choose which bookmakers to use. Changes apply straight away and cost no
+ * credits: arbs are worked out again from the cached odds.
+ */
+function BookmakerPicker({ books, excluded }: { books: BookmakerOption[]; excluded: string[] }) {
+  const router = useRouter();
+  const [off, setOff] = useState<string[]>(excluded);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => setOff(excluded), [excluded.join(",")]);
+
+  const save = (next: string[]) => {
+    setOff(next);
+    document.cookie = `excludeBooks=${next.join(",")}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax`;
+    startTransition(() => router.refresh());
+  };
+  const toggle = (key: string) => save(off.includes(key) ? off.filter((k) => k !== key) : [...off, key]);
+
+  // Keep exclusions for bookmakers missing from this scan, so they stay off next time.
+  const shown = new Set(books.map((b) => b.key));
+  const hidden = off.filter((k) => !shown.has(k));
+  const allOn = books.every((b) => !off.includes(b.key));
+  const onCount = books.filter((b) => !off.includes(b.key)).length;
+
+  return (
+    <section className="picker">
+      <div className="picker-head">
+        <h2>
+          Bookmakers{" "}
+          <span className="muted small">
+            {books.length === 0 ? "" : `${onCount} of ${books.length} included`}
+            {pending && " · updating…"}
+          </span>
+        </h2>
+        {books.length > 0 && (
+          <button className="toggle-all" onClick={() => save(allOn ? [...hidden, ...books.map((b) => b.key)] : hidden)}>
+            {allOn ? "Deselect all" : "Select all"}
+          </button>
+        )}
+      </div>
+      {books.length === 0 ? (
+        <p className="muted small">The bookmakers in your scan will show here.</p>
+      ) : (
+        <div className="chips">
+          {books.map((b) => (
+            <label key={b.key} className={`chip ${off.includes(b.key) ? "" : "on"}`}>
+              <input type="checkbox" checked={!off.includes(b.key)} onChange={() => toggle(b.key)} />
+              {b.title}
+            </label>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

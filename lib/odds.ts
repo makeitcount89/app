@@ -8,6 +8,12 @@ import type { ApiEvent, Arb } from "./types";
 const BASE = "https://api.the-odds-api.com/v4";
 export const ODDS_TAG = "odds";
 export const SPORTS_COOKIE = "sports";
+export const EXCLUDE_BOOKS_COOKIE = "excludeBooks";
+
+export interface BookmakerOption {
+  key: string;
+  title: string;
+}
 
 export interface SportStatus {
   title: string;
@@ -28,6 +34,8 @@ export interface Scan {
   sports: SportStatus[];
   options: SportOption[];
   selected: string[];
+  bookmakers: BookmakerOption[]; // every bookmaker in the fetched odds
+  excludedBooks: string[];
   fetchedAt: string | null; // when the oldest cached response was fetched
   creditsRemaining: number | null;
   sample: boolean;
@@ -42,22 +50,38 @@ export function parseSelection(cookie: string | undefined): string[] {
   return SPORTS.filter((s) => wanted.has(s.key)).map((s) => s.key);
 }
 
+/** Bookmaker keys to leave out, from the cookie. */
+export function parseExcludedBooks(cookie: string | undefined): string[] {
+  return (cookie ?? "").split(",").map((s) => s.trim()).filter((s) => /^[a-z0-9_]+$/.test(s));
+}
+
+function bookmakersIn(events: ApiEvent[], into: Map<string, string>) {
+  for (const ev of events) for (const b of ev.bookmakers) into.set(b.key, b.title);
+}
+
+function sortedBooks(m: Map<string, string>): BookmakerOption[] {
+  return [...m].map(([key, title]) => ({ key, title })).sort((a, b) => a.title.localeCompare(b.title));
+}
+
 function apiKey(): string | undefined {
   return process.env.ODDS_API_KEY?.trim() || undefined;
 }
 
-function emptyScan(selected: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], sports: [], options, selected, fetchedAt: null, creditsRemaining: null, sample };
+function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
+  return { arbs: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, creditsRemaining: null, sample };
 }
 
-function sampleScan(selected: string[]): Scan {
+function sampleScan(selected: string[], excludedBooks: string[]): Scan {
   const options = SPORTS.map((s) => ({ key: s.key, title: s.title, active: s.key === "basketball_nba", cost: costOf(s.regions) }));
-  if (!selected.includes("basketball_nba")) return emptyScan(selected, options, true);
+  if (!selected.includes("basketball_nba")) return emptyScan(selected, excludedBooks, options, true);
   const file = path.join(process.cwd(), "data", "sample-nba.json");
   const events: ApiEvent[] = JSON.parse(readFileSync(file, "utf8"));
+  const books = new Map<string, string>();
+  bookmakersIn(events, books);
   return {
-    ...emptyScan(selected, options, true),
-    arbs: findArbs(events, "NBA"),
+    ...emptyScan(selected, excludedBooks, options, true),
+    bookmakers: sortedBooks(books),
+    arbs: findArbs(events, "NBA", new Set(excludedBooks)),
     sports: [{ title: "NBA (sample data)", events: events.length }],
   };
 }
@@ -83,9 +107,9 @@ async function activeSportKeys(key: string): Promise<Set<string> | null> {
 }
 
 /** Scan the selected sports. Sports that aren't selected cost nothing. */
-export async function getScan(selected: string[]): Promise<Scan> {
+export async function getScan(selected: string[], excludedBooks: string[] = []): Promise<Scan> {
   const key = apiKey();
-  if (!key || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected);
+  if (!key || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected, excludedBooks);
 
   const active = await activeSportKeys(key);
   const options: SportOption[] = SPORTS.map((s) => ({
@@ -95,7 +119,7 @@ export async function getScan(selected: string[]): Promise<Scan> {
     cost: costOf(s.regions),
   }));
   if (!active) {
-    return { ...emptyScan(selected, options, false), error: "Couldn't reach The Odds API. Check ODDS_API_KEY." };
+    return { ...emptyScan(selected, excludedBooks, options, false), error: "Couldn't reach The Odds API. Check ODDS_API_KEY." };
   }
 
   const chosen = SPORTS.filter((s) => selected.includes(s.key));
@@ -103,6 +127,8 @@ export async function getScan(selected: string[]): Promise<Scan> {
   const remaining: number[] = [];
   const sports: SportStatus[] = [];
   const arbs: Arb[] = [];
+  const books = new Map<string, string>();
+  const exclude = new Set(excludedBooks);
 
   await Promise.all(
     chosen.map(async (sport, i) => {
@@ -126,7 +152,8 @@ export async function getScan(selected: string[]): Promise<Scan> {
         }
         const events: ApiEvent[] = await res.json();
         sports[i] = { title: sport.title, events: events.length };
-        arbs.push(...findArbs(events, sport.title));
+        bookmakersIn(events, books);
+        arbs.push(...findArbs(events, sport.title, exclude));
       } catch (e) {
         sports[i] = { title: sport.title, events: 0, error: e instanceof Error ? e.message : String(e) };
       }
@@ -139,6 +166,8 @@ export async function getScan(selected: string[]): Promise<Scan> {
     sports,
     options,
     selected,
+    bookmakers: sortedBooks(books),
+    excludedBooks,
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     creditsRemaining: remaining.length ? Math.min(...remaining) : null,
     sample: false,

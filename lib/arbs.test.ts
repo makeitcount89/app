@@ -52,6 +52,17 @@ test("edge over the next best bookmaker", () => {
   assert.equal(solo.legs.find((l) => l.outcome === "Home")!.edgePct, undefined);
 });
 
+test("excluded bookmakers are left out", () => {
+  const events = [
+    ev([
+      { key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 2.1 }, { name: "Away", price: 1.8 }] }] },
+      { key: "b", title: "B", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 2.05 }] }] },
+    ]),
+  ];
+  assert.equal(findArbs(events, "X").length, 1);
+  assert.equal(findArbs(events, "X", new Set(["b"])).length, 0);
+});
+
 test("no arb when market % is 100 or more", () => {
   const arbs = findArbs(
     [ev([{ key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 1.9 }] }] }])],

@@ -132,3 +132,8 @@ footer { margin-top: 32px; display: grid; gap: 8px; }
 .edge { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .edge.outlier { color: var(--accent); font-weight: 700; }
 .next { white-space: nowrap; }
+.toggle-all {
+  padding: 5px 12px; border-radius: 6px; border: 1px solid var(--accent);
+  background: var(--bg); color: var(--accent); cursor: pointer; font-weight: 600; font-size: 13.5px;
+}
+.picker + .picker { margin-top: 12px; }

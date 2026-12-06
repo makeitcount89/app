@@ -5,6 +5,7 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
 ## What it shows
 
 - **Sports:** pick which sports to scan. Nothing is selected at first, and your choice is remembered in a browser cookie. Only the selected sports are requested from the API, so each one you leave off saves 3 credits per scan. Out-of-season sports can't be picked.
+- **Bookmakers:** untick any bookmaker you can't or don't want to use, or use the Select all / Deselect all button. Arbs are worked out again from the cached odds without them, so this costs no credits. Your choice is remembered in a cookie, and new bookmakers start included.
 - **List:** every arb across the selected sports, sorted by profit. Each row shows the bookmaker and odds for each outcome. Head to head, line (spreads) and totals markets are all checked. Games that have started are hidden.
 - **Click a row** for stakes on the amount you enter (default $200):
   - **Same profit whatever happens:** the bankroll split so every result pays the same.

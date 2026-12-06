@@ -19,7 +19,7 @@ function fmtPoint(p: number): string {
  * - spreads: home at line X paired with away at line -X.
  * - totals: over and under at the same total.
  */
-export function findArbs(events: ApiEvent[], sportTitle: string): Arb[] {
+export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: ReadonlySet<string> = new Set()): Arb[] {
   const arbs: Arb[] = [];
 
   for (const ev of events) {
@@ -29,6 +29,7 @@ export function findArbs(events: ApiEvent[], sportTitle: string): Arb[] {
       const h2hSides = new Set<string>();
 
       for (const book of ev.bookmakers) {
+        if (excludeBooks.has(book.key)) continue;
         const m = book.markets.find((x) => x.key === market);
         if (!m) continue;
         const commission = commissionFor(book.key);
