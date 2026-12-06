@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
-import type { Arb, Leg } from "../lib/types";
+import type { Arb, Leg, LinkKind } from "../lib/types";
 import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
 import { refreshOdds } from "./actions";
 
@@ -77,6 +77,25 @@ function Edge({ leg, legs }: { leg: Leg; legs: Leg[] }) {
     >
       +{leg.edgePct.toFixed(1)}%
     </span>
+  );
+}
+
+const LINK_TEXT: Record<LinkKind, string> = {
+  betslip: "Open the bet slip with this bet added",
+  market: "Open this market",
+  event: "Open this game",
+};
+
+/** The bookmaker's name, linked to the bet on their site when the API gives a link. */
+function BookLink({ name, link, kind, outcome }: { name: string; link?: string; kind?: LinkKind; outcome: string }) {
+  if (!link || !kind) return <>{name}</>;
+  return (
+    <a className="book-link" href={link} target="_blank" rel="noopener noreferrer" title={`${LINK_TEXT[kind]} on ${name} (${outcome})`}>
+      {name}
+      <span className="ext" aria-hidden>
+        ↗
+      </span>
+    </a>
   );
 }
 
@@ -216,7 +235,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
         <p>
           Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
           placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
-          biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
+          biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Bookmaker names with ↗ open the bet on their site in a new tab: the bet slip where the bookmaker supports it,
+          otherwise the market or game page. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
           are highlighted. Betfair odds are shown as listed; stakes and profits allow for
           5% commission. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
         </p>
@@ -402,7 +422,15 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
 /** Every bookmaker's odds for one outcome, best first, with how far each is below the best. */
 function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
   const rows = [
-    { bookmaker: leg.bookmaker, price: leg.price, effectivePrice: leg.effectivePrice, lastUpdate: leg.lastUpdate, best: true },
+    {
+      bookmaker: leg.bookmaker,
+      price: leg.price,
+      effectivePrice: leg.effectivePrice,
+      lastUpdate: leg.lastUpdate,
+      link: leg.link,
+      linkKind: leg.linkKind,
+      best: true,
+    },
     ...(leg.others ?? []).map((o) => ({ ...o, best: false })),
   ];
   return (
@@ -419,7 +447,7 @@ function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
         {rows.map((o) => (
           <tr key={o.bookmaker} className={o.best ? "best" : ""}>
             <td>
-              {o.bookmaker}
+              <BookLink name={o.bookmaker} link={o.link} kind={o.linkKind} outcome={leg.outcome} />
               {o.best && <span className="muted small"> · used in this arb</span>}
             </td>
             <td className="num">
@@ -472,7 +500,9 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
               <Fragment key={l.outcome}>
               <tr>
                 <td>{l.outcome}</td>
-                <td>{l.bookmaker}</td>
+                <td>
+                  <BookLink name={l.bookmaker} link={l.link} kind={l.linkKind} outcome={l.outcome} />
+                </td>
                 <td className="num">
                   {l.price.toFixed(2)}
                   {l.effectivePrice !== l.price && (

@@ -1,7 +1,33 @@
 import { commissionFor } from "../config.ts";
-import type { ApiEvent, Arb, Leg, MarketKey } from "./types.ts";
+import type { ApiEvent, Arb, Leg, LinkKind, MarketKey } from "./types.ts";
 
 const MARKETS: MarketKey[] = ["h2h", "spreads", "totals"];
+
+/** Only plain web links from the API are used. */
+function safeUrl(u: string | null | undefined): string | undefined {
+  if (!u) return undefined;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The most specific link available: bet slip, then market, then game. */
+export function bestLink(
+  outcome: string | null | undefined,
+  market: string | null | undefined,
+  event: string | null | undefined,
+): { link?: string; linkKind?: LinkKind } {
+  const o = safeUrl(outcome);
+  if (o) return { link: o, linkKind: "betslip" };
+  const m = safeUrl(market);
+  if (m) return { link: m, linkKind: "market" };
+  const e = safeUrl(event);
+  if (e) return { link: e, linkKind: "event" };
+  return {};
+}
 
 export function effectivePrice(price: number, commission: number): number {
   return 1 + (price - 1) * (1 - commission);
@@ -62,6 +88,7 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
             price: o.price,
             effectivePrice: effectivePrice(o.price, commission),
             lastUpdate: m.last_update ?? book.last_update,
+            ...bestLink(o.link, m.link, book.link),
           };
 
           let group = groups.get(groupKey);
@@ -88,6 +115,8 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
             price: o.price,
             effectivePrice: o.effectivePrice,
             lastUpdate: o.lastUpdate,
+            link: o.link,
+            linkKind: o.linkKind,
           }));
           return {
             ...best,

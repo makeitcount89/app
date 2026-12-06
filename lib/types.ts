@@ -3,16 +3,19 @@ export interface ApiOutcome {
   name: string;
   price: number;
   point?: number;
+  link?: string | null; // betslip link (includeLinks=true)
 }
 export interface ApiMarket {
   key: string;
   last_update?: string;
+  link?: string | null; // market page (includeLinks=true)
   outcomes: ApiOutcome[];
 }
 export interface ApiBookmaker {
   key: string;
   title: string;
   last_update?: string;
+  link?: string | null; // event page (includeLinks=true)
   markets: ApiMarket[];
 }
 export interface ApiEvent {
@@ -27,11 +30,16 @@ export interface ApiEvent {
 
 export type MarketKey = "h2h" | "spreads" | "totals";
 
+/** Where a bookmaker link goes: the bet slip with this bet added, the market, or the game. */
+export type LinkKind = "betslip" | "market" | "event";
+
 export interface OtherPrice {
   bookmaker: string;
   price: number;
   effectivePrice: number;
   lastUpdate?: string;
+  link?: string;
+  linkKind?: LinkKind;
 }
 
 /** One bet in an arb: the best available price for one outcome. */
@@ -42,6 +50,8 @@ export interface Leg {
   price: number; // odds as listed
   effectivePrice: number; // after exchange commission
   lastUpdate?: string;
+  link?: string;
+  linkKind?: LinkKind;
   // The next best price for this outcome at a different bookmaker, and how
   // far above it this price is: (effective / next effective − 1) × 100.
   // Missing when no other bookmaker offers the outcome.

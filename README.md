@@ -11,6 +11,7 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
   - **Same profit whatever happens:** the bankroll split so every result pays the same.
   - **Break even on the least likely result:** just enough on the longest odds to get your money back if it wins, with the rest split so the other results pay more.
 - Stakes can be rounded to $1, $5 or $10 (the choice is remembered in your browser). Each stake is tried rounded up and down, and the combination with the best guaranteed profit is shown. If rounding means a result would lose money, the page warns you.
+- Bookmaker names in the stake tables link to the bet on the bookmaker's site, using the links The Odds API returns (`includeLinks=true`): the bet slip with the bet added where supported, otherwise the market or game page. Bookmakers with no link show plain text.
 - Betfair odds are reduced by 5% commission before anything is calculated.
 - Arbs over 10% profit are flagged: they are usually stale or mispriced odds.
 

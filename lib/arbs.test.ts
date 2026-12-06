@@ -65,6 +65,31 @@ test("excluded bookmakers are left out", () => {
   assert.equal(findArbs(events, "X", new Set(["b"])).length, 0);
 });
 
+test("bookmaker links: bet slip, then market, then game; web links only", () => {
+  const events = [
+    ev([
+      {
+        key: "a",
+        title: "A",
+        link: "https://a.example/event/1",
+        markets: [{ key: "h2h", link: "https://a.example/market/1", outcomes: [{ name: "Home", price: 2.1, link: "https://a.example/slip?sel=9" }, { name: "Away", price: 1.8 }] }],
+      },
+      {
+        key: "b",
+        title: "B",
+        link: "javascript:alert(1)",
+        markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9, link: null }, { name: "Away", price: 2.05 }] }],
+      },
+    ]),
+  ];
+  const [a] = findArbs(events, "X");
+  const home = a.legs.find((l) => l.outcome === "Home")!;
+  const away = a.legs.find((l) => l.outcome === "Away")!;
+  assert.deepEqual([home.link, home.linkKind], ["https://a.example/slip?sel=9", "betslip"]);
+  assert.equal(away.link, undefined); // B's only link isn't a web link
+  assert.deepEqual([away.others?.[0].link, away.others?.[0].linkKind], ["https://a.example/market/1", "market"]);
+});
+
 test("no arb when market % is 100 or more", () => {
   const arbs = findArbs(
     [ev([{ key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 1.9 }] }] }])],

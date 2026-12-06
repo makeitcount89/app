@@ -138,7 +138,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
       }
       const url =
         `${BASE}/sports/${sport.key}/odds?regions=${sport.regions}` +
-        `&markets=${MARKETS.join(",")}&oddsFormat=decimal&apiKey=${key}`;
+        `&markets=${MARKETS.join(",")}&oddsFormat=decimal&includeLinks=true&apiKey=${key}`;
       try {
         const res = await fetch(url, { next: { revalidate: CACHE_MINUTES * 60, tags: [ODDS_TAG] } });
         const left = Number(res.headers.get("x-requests-remaining"));
