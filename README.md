@@ -14,7 +14,7 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
 
 ## API credits
 
-Each odds request costs **markets × regions** credits, and only sports that are in season are requested. With the default config, one full scan costs about 36 credits. The free plan gives 500 a month, so:
+Each odds request costs **markets × regions** credits, and only sports that are in season are requested. With the default config, one full scan costs about 27 credits. The free plan gives 500 a month, so:
 
 - Odds are cached for `CACHE_MINUTES` (default 60). The API is only called when someone opens the page after the cache has expired, or clicks **Refresh odds**.
 - **Refresh odds** is ignored if the odds are less than 5 minutes old.

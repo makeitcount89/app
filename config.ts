@@ -3,7 +3,7 @@
  *
  * Credits: every odds request to The Odds API costs (markets × regions)
  * credits, and only sports that are in season are requested. With all of the
- * sports below in season, one full scan costs about 36 credits. The free plan
+ * sports below in season, one full scan costs about 27 credits. The free plan
  * gives 500 credits a month.
  */
 
@@ -15,13 +15,13 @@ export interface SportConfig {
 
 export const SPORTS: SportConfig[] = [
   { key: "basketball_nbl", title: "NBL", regions: "au" },
-  { key: "basketball_nba", title: "NBA", regions: "au,us" },
-  { key: "americanfootball_nfl", title: "NFL", regions: "au,us" },
-  { key: "basketball_ncaab", title: "NCAAB", regions: "us" },
-  { key: "americanfootball_ncaaf", title: "NCAAF", regions: "us" },
-  { key: "icehockey_nhl", title: "NHL", regions: "au,us" },
+  { key: "basketball_nba", title: "NBA", regions: "au" },
+  { key: "americanfootball_nfl", title: "NFL", regions: "au" },
+  { key: "basketball_ncaab", title: "NCAAB", regions: "au" },
+  { key: "americanfootball_ncaaf", title: "NCAAF", regions: "au" },
+  { key: "icehockey_nhl", title: "NHL", regions: "au" },
   { key: "soccer_australia_aleague", title: "A-League", regions: "au" },
-  { key: "soccer_epl", title: "EPL", regions: "au,uk" },
+  { key: "soccer_epl", title: "EPL", regions: "au" },
   { key: "aussierules_afl", title: "AFL", regions: "au" },
 ];
 
