@@ -35,6 +35,11 @@ export interface Leg {
   price: number; // odds as listed
   effectivePrice: number; // after exchange commission
   lastUpdate?: string;
+  // The next best price for this outcome at a different bookmaker, and how
+  // far above it this price is: (effective / next effective − 1) × 100.
+  // Missing when no other bookmaker offers the outcome.
+  nextBest?: { bookmaker: string; price: number; effectivePrice: number };
+  edgePct?: number;
 }
 
 export interface Arb {

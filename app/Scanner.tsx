@@ -59,6 +59,27 @@ function PriceAge({ iso, now }: { iso?: string; now: number | null }) {
   );
 }
 
+/** How far this price is above the next best bookmaker's, e.g. "+12.4%". */
+function Edge({ leg, legs }: { leg: Leg; legs: Leg[] }) {
+  if (leg.edgePct === undefined || !leg.nextBest) {
+    return (
+      <span className="edge muted" title="No other bookmaker offers this outcome">
+        only
+      </span>
+    );
+  }
+  const top = Math.max(...legs.map((l) => l.edgePct ?? -1));
+  const isOutlier = leg.edgePct > 0.05 && leg.edgePct === top;
+  return (
+    <span
+      className={`edge ${isOutlier ? "outlier" : ""}`}
+      title={`Next best: ${leg.nextBest.bookmaker} ${leg.nextBest.price.toFixed(2)}${isOutlier ? ". Biggest outlier in this arb" : ""}`}
+    >
+      +{leg.edgePct.toFixed(1)}%
+    </span>
+  );
+}
+
 function ago(iso: string | null, now: number) {
   if (!iso) return "never";
   const min = Math.round((now - Date.parse(iso)) / 60000);
@@ -166,6 +187,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                       <span>{l.outcome}</span>
                       <strong>{l.price.toFixed(2)}</strong>
                       <span className="book">{l.bookmaker}</span>
+                      <Edge leg={l} legs={a.legs} />
                       <PriceAge iso={l.lastUpdate} now={now} />
                     </span>
                   ))}
@@ -192,7 +214,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
         </p>
         <p>
           Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
-          placing, and place the longest odds first. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
+          placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
+          biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
           are highlighted. Betfair odds are shown as listed; stakes and profits allow for
           5% commission. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
         </p>
@@ -335,6 +358,7 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
             <th>If this wins</th>
             <th>Bookmaker</th>
             <th className="num">Odds</th>
+            <th className="num" title="How far this price is above the next best bookmaker's">Above next</th>
             <th className="num" title="How long ago the bookmaker last updated this price">Updated</th>
             <th className="num">Stake</th>
             <th className="num">Return</th>
@@ -358,6 +382,10 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
                   )}
                 </td>
                 <td className="num">
+                  <Edge leg={l} legs={legs} />
+                  {l.nextBest && <span className="muted small next"> vs {l.nextBest.price.toFixed(2)}</span>}
+                </td>
+                <td className="num">
                   <PriceAge iso={l.lastUpdate} now={now} />
                 </td>
                 <td className="num">{money(r.stake)}</td>
@@ -369,7 +397,7 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={4}>Total staked</td>
+            <td colSpan={5}>Total staked</td>
             <td className="num">{money(plan.totalStake)}</td>
             <td colSpan={2} />
           </tr>

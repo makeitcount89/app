@@ -32,6 +32,26 @@ test("h2h arb across two bookmakers", () => {
   assert.ok(a.profitPct > 0);
 });
 
+test("edge over the next best bookmaker", () => {
+  const book = (key: string, home: number, away: number) => ({
+    key,
+    title: key.toUpperCase(),
+    markets: [{ key: "h2h", outcomes: [{ name: "Home", price: home }, { name: "Away", price: away }] }],
+  });
+  const [a] = findArbs([ev([book("a", 2.3, 1.7), book("b", 2.0, 1.8), book("c", 1.95, 1.85)])], "X");
+  const home = a.legs.find((l) => l.outcome === "Home")!;
+  const away = a.legs.find((l) => l.outcome === "Away")!;
+  assert.equal(home.bookmaker, "A");
+  assert.equal(home.nextBest?.bookmaker, "B");
+  assert.ok(Math.abs(home.edgePct! - 15) < 1e-9); // 2.3 / 2.0
+  assert.equal(away.bookmaker, "C");
+  assert.equal(away.nextBest?.price, 1.8);
+
+  // Only one bookmaker prices the outcome: no edge.
+  const [solo] = findArbs([ev([book("a", 2.3, 1.7), { key: "b", title: "B", markets: [{ key: "h2h", outcomes: [{ name: "Away", price: 1.9 }] }] }])], "X");
+  assert.equal(solo.legs.find((l) => l.outcome === "Home")!.edgePct, undefined);
+});
+
 test("no arb when market % is 100 or more", () => {
   const arbs = findArbs(
     [ev([{ key: "a", title: "A", markets: [{ key: "h2h", outcomes: [{ name: "Home", price: 1.9 }, { name: "Away", price: 1.9 }] }] }])],

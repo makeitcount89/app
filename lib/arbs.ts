@@ -24,8 +24,8 @@ export function findArbs(events: ApiEvent[], sportTitle: string): Arb[] {
 
   for (const ev of events) {
     for (const market of MARKETS) {
-      // groupKey -> side -> best leg
-      const groups = new Map<string, Map<string, Leg>>();
+      // groupKey -> side -> best and runner-up legs
+      const groups = new Map<string, Map<string, { best: Leg; second?: Leg }>>();
       const h2hSides = new Set<string>();
 
       for (const book of ev.bookmakers) {
@@ -65,8 +65,10 @@ export function findArbs(events: ApiEvent[], sportTitle: string): Arb[] {
 
           let group = groups.get(groupKey);
           if (!group) groups.set(groupKey, (group = new Map()));
-          const best = group.get(side);
-          if (!best || leg.effectivePrice > best.effectivePrice) group.set(side, leg);
+          const cur = group.get(side);
+          if (!cur) group.set(side, { best: leg });
+          else if (leg.effectivePrice > cur.best.effectivePrice) group.set(side, { best: leg, second: cur.best });
+          else if (!cur.second || leg.effectivePrice > cur.second.effectivePrice) cur.second = leg;
         }
       }
 
@@ -74,7 +76,15 @@ export function findArbs(events: ApiEvent[], sportTitle: string): Arb[] {
         const needed = market === "h2h" ? h2hSides.size : 2;
         if (needed < 2 || group.size !== needed) continue;
 
-        const legs = [...group.values()];
+        const legs = [...group.values()].map(({ best, second }): Leg =>
+          second
+            ? {
+                ...best,
+                nextBest: { bookmaker: second.bookmaker, price: second.price, effectivePrice: second.effectivePrice },
+                edgePct: (best.effectivePrice / second.effectivePrice - 1) * 100,
+              }
+            : best,
+        );
         const implied = legs.reduce((s, l) => s + 1 / l.effectivePrice, 0);
         if (implied >= 1) continue;
 
