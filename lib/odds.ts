@@ -7,6 +7,7 @@ import type { ApiEvent, Arb } from "./types";
 
 const BASE = "https://api.the-odds-api.com/v4";
 export const ODDS_TAG = "odds";
+export const SPORTS_COOKIE = "sports";
 
 export interface SportStatus {
   title: string;
@@ -14,28 +15,50 @@ export interface SportStatus {
   error?: string;
 }
 
+/** A sport you can pick in the selector. */
+export interface SportOption {
+  key: string;
+  title: string;
+  active: boolean; // in season, according to The Odds API
+  cost: number; // credits per fetch: markets × regions
+}
+
 export interface Scan {
   arbs: Arb[];
   sports: SportStatus[];
+  options: SportOption[];
+  selected: string[];
   fetchedAt: string | null; // when the oldest cached response was fetched
   creditsRemaining: number | null;
   sample: boolean;
   error?: string;
 }
 
+const costOf = (regions: string) => MARKETS.length * regions.split(",").length;
+
+/** Sport keys from the cookie, keeping only ones in config.ts. */
+export function parseSelection(cookie: string | undefined): string[] {
+  const wanted = new Set((cookie ?? "").split(",").map((s) => s.trim()));
+  return SPORTS.filter((s) => wanted.has(s.key)).map((s) => s.key);
+}
+
 function apiKey(): string | undefined {
   return process.env.ODDS_API_KEY?.trim() || undefined;
 }
 
-function sampleScan(): Scan {
+function emptyScan(selected: string[], options: SportOption[], sample: boolean): Scan {
+  return { arbs: [], sports: [], options, selected, fetchedAt: null, creditsRemaining: null, sample };
+}
+
+function sampleScan(selected: string[]): Scan {
+  const options = SPORTS.map((s) => ({ key: s.key, title: s.title, active: s.key === "basketball_nba", cost: costOf(s.regions) }));
+  if (!selected.includes("basketball_nba")) return emptyScan(selected, options, true);
   const file = path.join(process.cwd(), "data", "sample-nba.json");
   const events: ApiEvent[] = JSON.parse(readFileSync(file, "utf8"));
   return {
+    ...emptyScan(selected, options, true),
     arbs: findArbs(events, "NBA"),
     sports: [{ title: "NBA (sample data)", events: events.length }],
-    fetchedAt: null,
-    creditsRemaining: null,
-    sample: true,
   };
 }
 
@@ -59,22 +82,30 @@ async function activeSportKeys(key: string): Promise<Set<string> | null> {
   return new Set(list.filter((s) => s.active).map((s) => s.key));
 }
 
-export async function getScan(): Promise<Scan> {
+/** Scan the selected sports. Sports that aren't selected cost nothing. */
+export async function getScan(selected: string[]): Promise<Scan> {
   const key = apiKey();
-  if (!key || process.env.USE_SAMPLE_DATA === "1") return sampleScan();
+  if (!key || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected);
 
   const active = await activeSportKeys(key);
+  const options: SportOption[] = SPORTS.map((s) => ({
+    key: s.key,
+    title: s.title,
+    active: active ? active.has(s.key) : true,
+    cost: costOf(s.regions),
+  }));
   if (!active) {
-    return { arbs: [], sports: [], fetchedAt: null, creditsRemaining: null, sample: false, error: "Couldn't reach The Odds API. Check ODDS_API_KEY." };
+    return { ...emptyScan(selected, options, false), error: "Couldn't reach The Odds API. Check ODDS_API_KEY." };
   }
 
+  const chosen = SPORTS.filter((s) => selected.includes(s.key));
   const fetchedTimes: number[] = [];
   const remaining: number[] = [];
   const sports: SportStatus[] = [];
   const arbs: Arb[] = [];
 
   await Promise.all(
-    SPORTS.map(async (sport, i) => {
+    chosen.map(async (sport, i) => {
       if (!active.has(sport.key)) {
         sports[i] = { title: sport.title, events: 0, error: "Not in season" };
         return;
@@ -106,6 +137,8 @@ export async function getScan(): Promise<Scan> {
   return {
     arbs,
     sports,
+    options,
+    selected,
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     creditsRemaining: remaining.length ? Math.min(...remaining) : null,
     sample: false,

@@ -4,7 +4,8 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
 
 ## What it shows
 
-- **List:** every arb across the sports in `config.ts`, sorted by profit. Each row shows the bookmaker and odds for each outcome. Head to head, line (spreads) and totals markets are all checked. Games that have started are hidden.
+- **Sports:** pick which sports to scan. Nothing is selected at first, and your choice is remembered in a browser cookie. Only the selected sports are requested from the API, so each one you leave off saves 3 credits per scan. Out-of-season sports can't be picked.
+- **List:** every arb across the selected sports, sorted by profit. Each row shows the bookmaker and odds for each outcome. Head to head, line (spreads) and totals markets are all checked. Games that have started are hidden.
 - **Click a row** for stakes on the amount you enter (default $200):
   - **Same profit whatever happens:** the bankroll split so every result pays the same.
   - **Break even on the least likely result:** just enough on the longest odds to get your money back if it wins, with the rest split so the other results pay more.
@@ -14,13 +15,13 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
 
 ## API credits
 
-Each odds request costs **markets × regions** credits, and only sports that are in season are requested. With the default config, one full scan costs about 27 credits. The free plan gives 500 a month, so:
+Each odds request costs **markets × regions** credits, and only sports that are in season are requested. With the default config, each selected sport costs 3 credits per scan (27 for all nine). The free plan gives 500 a month, so:
 
 - Odds are cached for `CACHE_MINUTES` (default 60). The API is only called when someone opens the page after the cache has expired, or clicks **Refresh odds**.
 - **Refresh odds** is ignored if the odds are less than 5 minutes old.
 - The page shows how many credits are left.
 
-To spend fewer credits, remove sports or regions in `config.ts`, or drop `spreads`/`totals` from `MARKETS`.
+To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MARKETS` in `config.ts`.
 
 ## Setup
 

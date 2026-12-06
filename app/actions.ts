@@ -1,11 +1,15 @@
 "use server";
 
 import { updateTag } from "next/cache";
+import { cookies } from "next/headers";
 import { MIN_REFRESH_MINUTES } from "../config";
-import { getScan, ODDS_TAG } from "../lib/odds";
+import { getScan, ODDS_TAG, parseSelection, SPORTS_COOKIE } from "../lib/odds";
 
 export async function refreshOdds(): Promise<{ ok: boolean; message: string }> {
-  const scan = await getScan(); // served from cache: costs no credits
+  const selected = parseSelection((await cookies()).get(SPORTS_COOKIE)?.value);
+  if (selected.length === 0) return { ok: false, message: "Pick at least one sport first." };
+
+  const scan = await getScan(selected); // served from cache: costs no credits
   if (scan.sample) return { ok: false, message: "Using sample data: set ODDS_API_KEY to scan live odds." };
 
   const ageMin = scan.fetchedAt ? (Date.now() - Date.parse(scan.fetchedAt)) / 60000 : Infinity;

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg } from "../lib/types";
-import type { Scan } from "../lib/odds";
+import type { Scan, SportOption } from "../lib/odds";
 import { refreshOdds } from "./actions";
 
 interface Props {
@@ -109,6 +110,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           <p className="muted">
             {scan.sample ? (
               <>Sample data. Set <code>ODDS_API_KEY</code> to scan live odds.</>
+            ) : scan.selected.length === 0 ? (
+              <>No sports selected, so no API credits are being used.</>
             ) : (
               <>
                 Odds updated <span suppressHydrationWarning>{now ? ago(scan.fetchedAt, now) : "…"}</span>
@@ -118,7 +121,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           </p>
         </div>
         <div className="refresh">
-          <button onClick={refresh} disabled={pending || scan.sample}>
+          <button onClick={refresh} disabled={pending || scan.sample || scan.selected.length === 0}>
             {pending ? "Refreshing…" : "Refresh odds"}
           </button>
           {message && <p className="muted small">{message}</p>}
@@ -127,6 +130,12 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
 
       {scan.error && <p className="error">{scan.error}</p>}
 
+      <SportPicker options={scan.options} selected={scan.selected} />
+
+      {scan.selected.length === 0 ? (
+        <p className="empty">Pick the sports to scan above, then press Scan.</p>
+      ) : (
+      <>
       <p className="summary">
         <strong>{arbs.length}</strong> arb{arbs.length === 1 ? "" : "s"} found, most profitable first
         {started > 0 && <span className="muted"> · {started} hidden because the game has started</span>}
@@ -169,6 +178,9 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
         </ol>
       )}
 
+      </>
+      )}
+
       <footer className="muted small">
         <p>
           {scan.sports.map((s, i) => (
@@ -196,6 +208,58 @@ interface DetailProps {
   step: number;
   setStep: (n: number) => void;
   now: number | null;
+}
+
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+/** Choose which sports to scan. The choice is kept in a cookie so the server only fetches those. */
+function SportPicker({ options, selected }: { options: SportOption[]; selected: string[] }) {
+  const router = useRouter();
+  const [draft, setDraft] = useState<string[]>(selected);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => setDraft(selected), [selected.join(",")]);
+
+  const toggle = (key: string) =>
+    setDraft((d) => (d.includes(key) ? d.filter((k) => k !== key) : [...d, key]));
+  const changed = draft.slice().sort().join(",") !== selected.slice().sort().join(",");
+  const cost = options.filter((o) => o.active && draft.includes(o.key)).reduce((s, o) => s + o.cost, 0);
+
+  const apply = () => {
+    document.cookie = `sports=${draft.join(",")}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax`;
+    startTransition(() => router.refresh());
+  };
+
+  return (
+    <section className="picker">
+      <div className="picker-head">
+        <h2>Sports</h2>
+        <span className="picker-links">
+          <button onClick={() => setDraft(options.filter((o) => o.active).map((o) => o.key))}>All in season</button>
+          <button onClick={() => setDraft([])}>None</button>
+        </span>
+      </div>
+      <div className="chips">
+        {options.map((o) => (
+          <label key={o.key} className={`chip ${draft.includes(o.key) ? "on" : ""} ${o.active ? "" : "off-season"}`}>
+            <input type="checkbox" checked={draft.includes(o.key)} disabled={!o.active} onChange={() => toggle(o.key)} />
+            {o.title}
+            {!o.active && <span className="small"> · off season</span>}
+          </label>
+        ))}
+      </div>
+      <div className="picker-foot">
+        <button className="primary" onClick={apply} disabled={!changed || pending}>
+          {pending ? "Scanning…" : "Scan"}
+        </button>
+        <span className="muted small">
+          {draft.length === 0
+            ? "Nothing selected: no credits used."
+            : `Up to ${cost} credits per scan. Sports scanned recently come from the cache for free.`}
+        </span>
+      </div>
+    </section>
+  );
 }
 
 function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps) {
