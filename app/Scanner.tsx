@@ -18,6 +18,7 @@ const money = (n: number) =>
   (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signedMoney = (n: number) => (n > 0.004 ? "+" : "") + money(n);
 const pct = (n: number) => `${n.toFixed(2)}%`;
+const ROUNDING_OPTIONS = [1, 5, 10];
 
 function startTime(iso: string) {
   return new Date(iso).toLocaleString("en-AU", {
@@ -42,8 +43,19 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [bankroll, setBankroll] = useState(defaultBankroll);
+  const [step, setStepState] = useState(rounding);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
+
+  // Remember the stake rounding in this browser.
+  useEffect(() => {
+    const saved = Number(localStorage.getItem("stakeStep"));
+    if (ROUNDING_OPTIONS.includes(saved)) setStepState(saved);
+  }, []);
+  const setStep = (n: number) => {
+    setStepState(n);
+    localStorage.setItem("stakeStep", String(n));
+  };
 
   useEffect(() => {
     setNow(Date.now());
@@ -122,7 +134,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                 </span>
                 {a.profitPct > suspiciousPct && <span className="flag" title="Unusually high: check the odds are still live before betting">check odds</span>}
               </button>
-              {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} rounding={rounding} />}
+              {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />}
             </li>
           ))}
         </ol>
@@ -147,15 +159,24 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
   );
 }
 
-function Detail({ arb, bankroll, setBankroll, rounding }: { arb: Arb; bankroll: number; setBankroll: (n: number) => void; rounding: number }) {
+interface DetailProps {
+  arb: Arb;
+  bankroll: number;
+  setBankroll: (n: number) => void;
+  step: number;
+  setStep: (n: number) => void;
+}
+
+function Detail({ arb, bankroll, setBankroll, step, setStep }: DetailProps) {
   const prices = arb.legs.map((l) => l.effectivePrice);
   const valid = bankroll > 0;
-  const even = valid ? equalProfit(prices, bankroll, rounding) : null;
-  const longshot = valid ? breakEvenLongshot(prices, bankroll, rounding) : null;
+  const even = valid ? equalProfit(prices, bankroll, step) : null;
+  const longshot = valid ? breakEvenLongshot(prices, bankroll, step) : null;
   const longLeg = arb.legs[prices.indexOf(Math.max(...prices))];
 
   return (
     <div className="detail">
+      <div className="controls">
       <label>
         Amount to bet{" "}
         <span className="money-input">
@@ -169,6 +190,15 @@ function Detail({ arb, bankroll, setBankroll, rounding }: { arb: Arb; bankroll: 
           />
         </span>
       </label>
+      <div className="rounding" role="radiogroup" aria-label="Round stakes to">
+        <span>Round stakes to</span>
+        {ROUNDING_OPTIONS.map((n) => (
+          <button key={n} role="radio" aria-checked={step === n} className={step === n ? "on" : ""} onClick={() => setStep(n)}>
+            ${n}
+          </button>
+        ))}
+      </div>
+      </div>
       {even && longshot && (
         <div className="plans">
           <PlanTable
@@ -178,7 +208,11 @@ function Detail({ arb, bankroll, setBankroll, rounding }: { arb: Arb; bankroll: 
           />
           <PlanTable
             title={`Break even if ${longLeg.outcome} wins (the least likely result)`}
-            note="Puts just enough on the longest odds to get your money back, so the other results pay more."
+            note={
+              longshot.rows.every((r, i) => r.stake === even.rows[i].stake)
+                ? `With stakes rounded to $${step}, this comes out the same as the split above. Try a smaller rounding or a bigger amount.`
+                : "Puts just enough on the longest odds to get your money back, so the other results pay more."
+            }
             legs={arb.legs}
             plan={longshot}
           />
@@ -193,6 +227,11 @@ function PlanTable({ title, note, legs, plan }: { title: string; note?: string; 
     <section>
       <h3>{title}</h3>
       {note && <p className="muted small">{note}</p>}
+      {plan.minProfit < -0.004 && (
+        <p className="warn small">
+          Rounding means one result loses money here. Try smaller rounding or a bigger amount.
+        </p>
+      )}
       <table>
         <thead>
           <tr>

@@ -114,6 +114,24 @@ test("break-even on the longshot", () => {
   assert.ok(Math.abs(three.rows[0].profit - three.rows[1].profit) < 4);
 });
 
+test("rounding to $5 and $10 picks the most profitable rounding", () => {
+  const prices = [2.1, 2.05];
+  for (const step of [5, 10]) {
+    const p = equalProfit(prices, 200, step);
+    for (const r of p.rows) assert.equal(r.stake % step, 0);
+    assert.ok(p.minProfit > 0, `profitable at $${step}`);
+    const b = breakEvenLongshot(prices, 200, step);
+    for (const r of b.rows) assert.equal(r.stake % step, 0);
+    assert.ok(b.rows[0].profit >= 0 && b.rows[1].profit >= 0);
+  }
+  // A thin 0.5% arb can't stay profitable with $10 stakes on $50: minProfit says so.
+  assert.ok(equalProfit([2.02, 1.99], 50, 10).minProfit < 0);
+  // Three outcomes
+  const three = equalProfit([3.2, 3.1, 3.4], 200, 5);
+  for (const r of three.rows) assert.equal(r.stake % 5, 0);
+  assert.ok(three.minProfit > 0);
+});
+
 test("parses a real Odds API response", () => {
   const data: ApiEvent[] = JSON.parse(readFileSync(new URL("../data/sample-nba.json", import.meta.url), "utf8"));
   const arbs = findArbs(data, "NBA");

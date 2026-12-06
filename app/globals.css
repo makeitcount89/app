@@ -94,3 +94,13 @@ footer { margin-top: 32px; display: grid; gap: 8px; }
   .plans { grid-template-columns: 1fr; }
   .detail { padding: 12px; overflow-x: auto; }
 }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.rounding { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.rounding span { margin-right: 4px; }
+.rounding button {
+  padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); cursor: pointer; font-weight: 500;
+}
+.rounding button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.warn { margin: 6px 0 0; padding: 6px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); }
