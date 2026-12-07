@@ -29,7 +29,7 @@ To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MA
 
 1. Import the repo in Vercel.
 2. Add the environment variable `ODDS_API_KEY` with your Odds API key. Optionally add:
-   - `ODDS_API_KEY_2`: a backup key. When the main key returns out of credits (401) or rate limited (429), the same request is retried with the backup key. The page shows credits left on both, and "using backup key" when it's in use.
+   - `ODDS_API_KEY_2`: a backup key. When the main key returns out of credits (401) or rate limited (429), the same request is retried with the backup key. The page shows the total credits left across both keys with a breakdown (each key's balance is read from the free /sports endpoint), and "using backup key" when it's in use.
    - `CACHE_MINUTES`.
 3. Deploy. Building doesn't call the API.
 

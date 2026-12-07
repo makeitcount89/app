@@ -157,14 +157,20 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                 Odds updated <span suppressHydrationWarning>{now ? ago(scan.fetchedAt, now) : "…"}</span>
                 {scan.credits.length > 0 && (
                   <>
-                    {" · API credits left: "}
-                    {scan.credits.map((c, i) => (
-                      <span key={c.label}>
-                        {i > 0 && ", "}
-                        {scan.credits.length > 1 ? `${c.label.toLowerCase()} ` : ""}
-                        {c.remaining.toLocaleString()}
-                      </span>
-                    ))}
+                    {" · "}
+                    <strong>{scan.credits.reduce((s, c) => s + c.remaining, 0).toLocaleString()}</strong> API credits left
+                    {scan.credits.length > 1 && (
+                      <>
+                        {" ("}
+                        {scan.credits.map((c, i) => (
+                          <span key={c.label}>
+                            {i > 0 && ", "}
+                            {c.label.toLowerCase()} {c.remaining.toLocaleString()}
+                          </span>
+                        ))}
+                        {")"}
+                      </>
+                    )}
                   </>
                 )}
                 {scan.usedBackup && <span className="backup-note"> · using backup key</span>}

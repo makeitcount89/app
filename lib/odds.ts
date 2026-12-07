@@ -134,15 +134,31 @@ function describeError(status: number, body: string): string {
 }
 
 /** Sports that are in season. This endpoint costs no credits. */
+/**
+ * Asks every key for the list of sports. This endpoint costs no credits, but
+ * its response says how many credits each key has left, so the page can show
+ * both balances even while the backup key isn't being used.
+ */
 async function activeSportKeys(keys: string[], credits: Map<number, number>): Promise<Set<string> | null> {
-  const { res } = await fetchWithFallback(
-    keys,
-    (key) => `${BASE}/sports?apiKey=${key}`,
-    { next: { revalidate: 6 * 3600, tags: [ODDS_TAG] } },
-    credits,
+  const responses = await Promise.all(
+    keys.map(async (key, i) => {
+      try {
+        const res = await fetch(`${BASE}/sports?apiKey=${key}`, {
+          next: { revalidate: CACHE_MINUTES * 60, tags: [ODDS_TAG] },
+        });
+        const left = Number(res.headers.get("x-requests-remaining"));
+        if (res.headers.has("x-requests-remaining") && Number.isFinite(left)) {
+          credits.set(i, Math.min(left, credits.get(i) ?? Infinity));
+        }
+        return res;
+      } catch {
+        return null;
+      }
+    }),
   );
-  if (!res.ok) return null;
-  const list: { key: string; active: boolean }[] = await res.json();
+  const ok = responses.find((r) => r?.ok);
+  if (!ok) return null;
+  const list: { key: string; active: boolean }[] = await ok.json();
   return new Set(list.filter((s) => s.active).map((s) => s.key));
 }
 
