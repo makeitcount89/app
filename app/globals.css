@@ -152,3 +152,4 @@ table.others tr.best td { font-weight: 600; }
 .book-link { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent); text-underline-offset: 3px; }
 .book-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 .book-link .ext { margin-left: 3px; font-size: 11px; color: var(--accent); }
+.backup-note { color: var(--warn); font-weight: 600; }

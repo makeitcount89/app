@@ -5,7 +5,8 @@ import { CACHE_MINUTES, MARKETS, SPORTS } from "../config";
 import { findArbs } from "./arbs";
 import type { ApiEvent, Arb } from "./types";
 
-const BASE = "https://api.the-odds-api.com/v4";
+// ODDS_API_BASE is only for testing against a local stand-in.
+const BASE = process.env.ODDS_API_BASE || "https://api.the-odds-api.com/v4";
 export const ODDS_TAG = "odds";
 export const SPORTS_COOKIE = "sports";
 export const EXCLUDE_BOOKS_COOKIE = "excludeBooks";
@@ -29,6 +30,11 @@ export interface SportOption {
   cost: number; // credits per fetch: markets × regions
 }
 
+export interface KeyCredits {
+  label: string; // "Main key", "Backup key"
+  remaining: number;
+}
+
 export interface Scan {
   arbs: Arb[];
   sports: SportStatus[];
@@ -37,7 +43,8 @@ export interface Scan {
   bookmakers: BookmakerOption[]; // every bookmaker in the fetched odds
   excludedBooks: string[];
   fetchedAt: string | null; // when the oldest cached response was fetched
-  creditsRemaining: number | null;
+  credits: KeyCredits[]; // credits left on each key that answered
+  usedBackup: boolean; // some odds came from the backup key
   sample: boolean;
   error?: string;
 }
@@ -63,12 +70,42 @@ function sortedBooks(m: Map<string, string>): BookmakerOption[] {
   return [...m].map(([key, title]) => ({ key, title })).sort((a, b) => a.title.localeCompare(b.title));
 }
 
-function apiKey(): string | undefined {
-  return process.env.ODDS_API_KEY?.trim() || undefined;
+const KEY_LABELS = ["Main key", "Backup key"];
+
+/** The main key, then the backup key used when the main one runs out of credits. */
+function apiKeys(): string[] {
+  return [process.env.ODDS_API_KEY, process.env.ODDS_API_KEY_2]
+    .map((k) => k?.trim())
+    .filter((k): k is string => !!k);
+}
+
+/** 401 (out of credits, or a bad key) and 429 (rate limited) are worth retrying with the next key. */
+const tryNextKey = (status: number) => status === 401 || status === 429;
+
+/**
+ * Fetch with each key in turn until one isn't out of credits. Each key's URL
+ * is cached separately, so a key that has run out isn't retried until its
+ * cached answer expires.
+ */
+async function fetchWithFallback(
+  keys: string[],
+  urlFor: (key: string) => string,
+  init: RequestInit,
+  credits: Map<number, number>,
+): Promise<{ res: Response; keyIndex: number }> {
+  for (let i = 0; ; i++) {
+    const res = await fetch(urlFor(keys[i]), init);
+    const left = Number(res.headers.get("x-requests-remaining"));
+    if (res.headers.has("x-requests-remaining") && Number.isFinite(left)) {
+      credits.set(i, Math.min(left, credits.get(i) ?? Infinity));
+    }
+    if (i < keys.length - 1 && tryNextKey(res.status)) continue;
+    return { res, keyIndex: i };
+  }
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, creditsRemaining: null, sample };
+  return { arbs: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -87,8 +124,8 @@ function sampleScan(selected: string[], excludedBooks: string[]): Scan {
 }
 
 function describeError(status: number, body: string): string {
-  if (status === 401) return "API key rejected (401). Check ODDS_API_KEY.";
-  if (status === 429) return "Out of API credits or rate limited (429).";
+  if (status === 401) return "Out of API credits, or the key was rejected (401). Check ODDS_API_KEY and ODDS_API_KEY_2.";
+  if (status === 429) return "Rate limited (429). Try again shortly.";
   try {
     return `API error ${status}: ${JSON.parse(body).message ?? body}`;
   } catch {
@@ -97,10 +134,13 @@ function describeError(status: number, body: string): string {
 }
 
 /** Sports that are in season. This endpoint costs no credits. */
-async function activeSportKeys(key: string): Promise<Set<string> | null> {
-  const res = await fetch(`${BASE}/sports?apiKey=${key}`, {
-    next: { revalidate: 6 * 3600, tags: [ODDS_TAG] },
-  });
+async function activeSportKeys(keys: string[], credits: Map<number, number>): Promise<Set<string> | null> {
+  const { res } = await fetchWithFallback(
+    keys,
+    (key) => `${BASE}/sports?apiKey=${key}`,
+    { next: { revalidate: 6 * 3600, tags: [ODDS_TAG] } },
+    credits,
+  );
   if (!res.ok) return null;
   const list: { key: string; active: boolean }[] = await res.json();
   return new Set(list.filter((s) => s.active).map((s) => s.key));
@@ -108,10 +148,11 @@ async function activeSportKeys(key: string): Promise<Set<string> | null> {
 
 /** Scan the selected sports. Sports that aren't selected cost nothing. */
 export async function getScan(selected: string[], excludedBooks: string[] = []): Promise<Scan> {
-  const key = apiKey();
-  if (!key || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected, excludedBooks);
+  const keys = apiKeys();
+  if (keys.length === 0 || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected, excludedBooks);
 
-  const active = await activeSportKeys(key);
+  const credits = new Map<number, number>();
+  const active = await activeSportKeys(keys, credits);
   const options: SportOption[] = SPORTS.map((s) => ({
     key: s.key,
     title: s.title,
@@ -124,7 +165,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
 
   const chosen = SPORTS.filter((s) => selected.includes(s.key));
   const fetchedTimes: number[] = [];
-  const remaining: number[] = [];
+  let usedBackup = false;
   const sports: SportStatus[] = [];
   const arbs: Arb[] = [];
   const books = new Map<string, string>();
@@ -136,13 +177,17 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
         sports[i] = { title: sport.title, events: 0, error: "Not in season" };
         return;
       }
-      const url =
+      const urlFor = (key: string) =>
         `${BASE}/sports/${sport.key}/odds?regions=${sport.regions}` +
         `&markets=${MARKETS.join(",")}&oddsFormat=decimal&includeLinks=true&apiKey=${key}`;
       try {
-        const res = await fetch(url, { next: { revalidate: CACHE_MINUTES * 60, tags: [ODDS_TAG] } });
-        const left = Number(res.headers.get("x-requests-remaining"));
-        if (res.headers.has("x-requests-remaining") && Number.isFinite(left)) remaining.push(left);
+        const { res, keyIndex } = await fetchWithFallback(
+          keys,
+          urlFor,
+          { next: { revalidate: CACHE_MINUTES * 60, tags: [ODDS_TAG] } },
+          credits,
+        );
+        if (keyIndex > 0 && res.ok) usedBackup = true;
         const date = Date.parse(res.headers.get("date") ?? "");
         fetchedTimes.push(Number.isFinite(date) ? date : Date.now());
 
@@ -169,7 +214,8 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     bookmakers: sortedBooks(books),
     excludedBooks,
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
-    creditsRemaining: remaining.length ? Math.min(...remaining) : null,
+    credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: KEY_LABELS[i], remaining })),
+    usedBackup,
     sample: false,
   };
 }
