@@ -35,9 +35,12 @@ const TOURNAMENTS_PER_CALL = 5;
 const apiKey = () => process.env.ODDSPAPI_KEY?.trim() || "";
 export const oddspapiEnabled = () => Boolean(apiKey());
 
-// Minimum gap between calls to the same endpoint, from OddsPapi's docs.
-const GAP_MS: Record<string, number> = { fixtures: 2000 };
-const lastCall = new Map<string, number>();
+// Calls go one at a time, spaced out, across all endpoints: OddsPapi's limit
+// isn't only per endpoint, and a rate-limited call still uses a request.
+const GAP_MS = 1500;
+const SLOW_GAP_MS: Record<string, number> = { fixtures: 2500 };
+let lastCallAt = 0;
+let queue: Promise<unknown> = Promise.resolve();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -51,9 +54,15 @@ function describe(status: number, body: unknown): string {
   return `OddsPapi error ${status}${e?.message ? `: ${e.message}` : code ? `: ${code}` : ""}`;
 }
 
+// After a rate limit that a retry didn't clear, no calls at all for a couple
+// of minutes, so the rest of the scan doesn't spend requests being refused.
+let rateLimitedAt = 0;
+
 // After an error, the same call isn't repeated for a while, so a page reload
 // doesn't spend another request on something that just failed. In memory only.
+// Rate limits clear quickly, so those are retried sooner.
 const ERROR_COOLDOWN_MS = 30 * 60 * 1000;
+const RATE_LIMIT_COOLDOWN_MS = 2 * 60 * 1000;
 const recentErrors = new Map<string, { at: number; error: string }>();
 
 /** Thrown inside cached functions so failures aren't cached. */
@@ -74,12 +83,31 @@ async function attempt<T>(fn: () => Promise<T>): Promise<Result<T>> {
   }
 }
 
-/** One call, spaced from the last call to the same endpoint, retried once if rate limited. */
-async function call<T>(endpoint: string, params: Record<string, string>): Promise<Result<T>> {
+// Identical calls already on their way share one request.
+const inFlight = new Map<string, Promise<Result<unknown>>>();
+
+/** One call: shared with an identical call in progress, queued, spaced out, retried once if rate limited. */
+function call<T>(endpoint: string, params: Record<string, string>): Promise<Result<T>> {
   const id = `${endpoint}?${new URLSearchParams(params)}`;
+  const pending = inFlight.get(id);
+  if (pending) return pending as Promise<Result<T>>;
+  const p = callOnce<T>(id, endpoint, params).finally(() => inFlight.delete(id));
+  inFlight.set(id, p);
+  return p;
+}
+
+async function callOnce<T>(id: string, endpoint: string, params: Record<string, string>): Promise<Result<T>> {
   const recent = recentErrors.get(id);
-  if (recent && Date.now() - recent.at < ERROR_COOLDOWN_MS) return { ok: false, error: recent.error };
-  const r = await callNow<T>(endpoint, params);
+  const cooldown = recent && recent.error.includes(" 429") ? RATE_LIMIT_COOLDOWN_MS : ERROR_COOLDOWN_MS;
+  if (recent && Date.now() - recent.at < cooldown) return { ok: false, error: recent.error };
+  if (Date.now() - rateLimitedAt < RATE_LIMIT_COOLDOWN_MS) {
+    return { ok: false, error: "OddsPapi is rate limiting requests. Bet365 will be fetched again in a couple of minutes." };
+  }
+  // One call at a time, even when two page loads arrive together.
+  const run = queue.then(() => callNow<T>(endpoint, params));
+  queue = run.catch(() => undefined);
+  const r = await run;
+  if (!r.ok && r.error.includes(" 429") && !r.error.includes("used up")) rateLimitedAt = Date.now();
   if (r.ok) recentErrors.delete(id);
   else recentErrors.set(id, { at: Date.now(), error: r.error });
   return r;
@@ -88,21 +116,23 @@ async function call<T>(endpoint: string, params: Record<string, string>): Promis
 async function callNow<T>(endpoint: string, params: Record<string, string>): Promise<Result<T>> {
   const qs = new URLSearchParams({ ...params, apiKey: apiKey() });
   for (let attempt = 0; ; attempt++) {
-    const wait = (lastCall.get(endpoint) ?? 0) + (GAP_MS[endpoint] ?? 1000) - Date.now();
+    const wait = lastCallAt + (SLOW_GAP_MS[endpoint] ?? GAP_MS) - Date.now();
     if (wait > 0) await sleep(wait);
-    lastCall.set(endpoint, Date.now());
+    lastCallAt = Date.now();
     try {
       const res = await fetch(`${BASE}/${endpoint}?${qs}`, { cache: "no-store" });
       const body = await res.json().catch(() => null);
       if (res.ok) return { ok: true, data: body as T };
       const err = (body as { error?: { code?: string; retryMs?: number } })?.error;
-      if (res.status === 429 && err?.code === "RATE_LIMITED" && attempt === 0) {
-        await sleep(Math.min(Number(err.retryMs) || 1000, 5000));
+      // Any 429 except "monthly requests used up" is a short wait: retry once.
+      if (res.status === 429 && err?.code !== "REQUEST_LIMIT_EXCEEDED" && attempt === 0) {
+        await sleep(Math.min(Number(err?.retryMs) || 3000, 10000) + 250);
+        lastCallAt = Date.now();
         continue;
       }
-      return { ok: false, error: describe(res.status, body) };
+      return { ok: false, error: `${describe(res.status, body)} (${endpoint})` };
     } catch (e) {
-      return { ok: false, error: `OddsPapi: ${e instanceof Error ? e.message : String(e)}` };
+      return { ok: false, error: `OddsPapi (${endpoint}): ${e instanceof Error ? e.message : String(e)}` };
     }
   }
 }
@@ -165,12 +195,20 @@ const getOdds = unstable_cache(
   { revalidate: ODDSPAPI_CACHE_MINUTES * 60, tags: [ODDSPAPI_TAG] },
 );
 
+// The account (requests left) is free, but still goes through the queue so it
+// isn't sent at the same moment as another call. Kept for 5 minutes.
+const getAccount = unstable_cache(
+  async (): Promise<Record<string, unknown>> => must(await call<Record<string, unknown>>("account", {})),
+  ["oddspapi-account"],
+  { revalidate: 300, tags: [ODDSPAPI_TAG] },
+);
+
 /** Requests left this month, from the free /v4/account. Null if unknown. */
 async function requestsLeft(): Promise<{ left: number | null; limit: number | null }> {
   try {
-    const res = await fetch(`${BASE}/account?apiKey=${encodeURIComponent(apiKey())}`, { next: { revalidate: 300, tags: [ODDSPAPI_TAG] } });
-    if (!res.ok) return { left: null, limit: null };
-    const a = await res.json();
+    const r = await attempt(() => getAccount());
+    if (!r.ok) return { left: null, limit: null };
+    const a = r.data as { subscriptions?: unknown; current_subscription_id?: unknown };
     const subs: Record<string, unknown>[] = Array.isArray(a?.subscriptions) ? a.subscriptions : [];
     const sub = subs.find((s) => s.subscription_id === a.current_subscription_id) ?? subs.find((s) => s.is_active) ?? subs[0];
     const limit = Number(sub?.request_limit), used = Number(sub?.request_count);
