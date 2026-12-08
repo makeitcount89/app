@@ -72,7 +72,30 @@ test("Betfair's own back price isn't used against its lay price, and excluding B
   assert.equal(findBackLays([ev([book("tab", 2.2, 1.7), betfair(2.04, 1.95)])], "X", new Set(["betfair_ex_au"])).length, 0);
 });
 
+test("lay prices link to the exchange market page from the back market's link", () => {
+  const bf = betfair(2.04, 1.95);
+  bf.link = null;
+  bf.markets[0].link = "https://www.betfair.com.au/exchange/plus/basketball/market/1.266546770";
+  bf.markets[1].link = null; // Betfair sends no link on h2h_lay
+  const [b] = findBackLays([ev([book("tab", 2.2, 1.7), bf])], "X");
+  assert.equal(b.lay.link, "https://www.betfair.com.au/exchange/plus/basketball/market/1.266546770");
+  assert.equal(b.lay.linkKind, "market");
+});
+
 test("runs on a real Odds API response", () => {
   const data: ApiEvent[] = JSON.parse(readFileSync(new URL("../data/sample-nba.json", import.meta.url), "utf8"));
   for (const b of findBackLays(data, "NBA")) assert.ok(b.profitPct > 0);
+});
+
+test("real response with links and bet limits: Betfair lay prices get the market link and liquidity", () => {
+  const data: ApiEvent[] = JSON.parse(readFileSync(new URL("../data/sample-nba-links.json", import.meta.url), "utf8"));
+  // Force a back-and-lay: a bookmaker paying 10% over Betfair's lay price on the first outcome.
+  const e = data[0];
+  const bf = e.bookmakers.find((b) => b.key === "betfair_ex_au")!;
+  const lay = bf.markets.find((m) => m.key === "h2h_lay")!.outcomes[0];
+  const other = e.bookmakers.find((b) => b.key !== "betfair_ex_au")!;
+  other.markets.find((m) => m.key === "h2h")!.outcomes.find((o) => o.name === lay.name)!.price = lay.price * 1.1;
+  const [b] = findBackLays([e], "NBA");
+  assert.ok(b.lay.link?.startsWith("https://www.betfair.com.au/exchange/plus/"));
+  assert.equal(b.lay.liquidity, lay.bet_limit);
 });

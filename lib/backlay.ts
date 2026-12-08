@@ -62,6 +62,9 @@ export function findBackLays(events: ApiEvent[], sportTitle: string, excludeBook
       if (excludeBooks.has(book.key)) continue;
       const m = book.markets.find((x) => x.key === "h2h_lay");
       if (!m) continue;
+      // Betfair gives no link on its lay prices, but back and lay sit on the same
+      // market page, and the back (h2h) market comes with an exact link to it.
+      const backMarket = book.markets.find((x) => x.key === "h2h");
       for (const o of m.outcomes) {
         if (!(o.price > 1)) continue;
         const cur = lays.get(o.name);
@@ -73,7 +76,7 @@ export function findBackLays(events: ApiEvent[], sportTitle: string, excludeBook
           commission: commissionFor(book.key),
           liquidity: typeof o.bet_limit === "number" && o.bet_limit >= 0 ? o.bet_limit : undefined,
           lastUpdate: m.last_update ?? book.last_update,
-          ...bestLink(o.link, m.link, book.link),
+          ...bestLink(o.link, m.link ?? backMarket?.link, book.link),
         });
       }
     }
