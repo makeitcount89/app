@@ -23,7 +23,7 @@ export interface SportStatus {
   title: string;
   events: number;
   error?: string;
-  bet365?: number; // games with Bet365 prices from odds-api.io
+  bet365?: number; // games with Bet365 prices from OddsPapi
 }
 
 /** A sport you can pick in the selector. */
