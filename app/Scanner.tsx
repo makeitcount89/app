@@ -347,8 +347,9 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
           biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Bookmaker names with ↗ open the bet on their site in a new tab: the bet slip where the bookmaker supports it,
           otherwise the market or game page. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
-          are highlighted. Betfair odds are shown as listed; stakes and profits allow for
-          5% commission. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
+          are highlighted. Betfair odds are shown as listed; stakes and profits allow for its commission (see
+          BETFAIR_COMMISSION in config.ts). Back &amp; lay isn't shown for ice hockey, where bookmakers' 60-minute prices and
+          Betfair's including-overtime market settle differently. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
         </p>
       </footer>
     </main>

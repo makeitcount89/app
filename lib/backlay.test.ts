@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { backLayPlan, backLayProfitPct, findBackLays } from "./backlay.ts";
+import { commissionFor } from "../config.ts";
 import type { ApiBookmaker, ApiEvent } from "./types.ts";
 
 const ev = (bookmakers: ApiBookmaker[]): ApiEvent => ({
@@ -44,6 +45,14 @@ test("worked example: back 2.20, lay 2.04 at 5% commission", () => {
   assert.ok(Math.abs(p.liability - 110.55 * 1.04) < 1e-9);
 });
 
+test("Betfair commission is 6%: back 3.60 vs lay 2.76 on $30 makes +$7.60 either way", () => {
+  const lay = { price: 2.76, commission: commissionFor("betfair_ex_au") };
+  assert.equal(lay.commission, 0.06);
+  const p = backLayPlan(30, 3.6, lay);
+  assert.equal(p.layStake, 40); // 30 × 3.6 / (2.76 − 0.06)
+  assert.ok(Math.abs(p.ifWins - 7.6) < 0.01 && Math.abs(p.ifLoses - 7.6) < 0.01);
+});
+
 test("finds a bookmaker back price above the Betfair lay price", () => {
   const found = findBackLays([ev([book("tab", 2.2, 1.7), book("neds", 2.0, 1.75), betfair(2.04, 1.95, [312, 80])])], "X");
   assert.equal(found.length, 1);
@@ -57,7 +66,7 @@ test("finds a bookmaker back price above the Betfair lay price", () => {
 });
 
 test("no back-and-lay once commission eats the gap", () => {
-  // 2.05 × 0.95 / (2.04 − 0.05) = 0.9786: back price above lay, but a loss after commission
+  // 2.05 × 0.94 / (2.04 − 0.06) = 0.9732: back price above lay, but a loss after 6% commission
   assert.equal(findBackLays([ev([book("tab", 2.05, 1.7), betfair(2.04, 1.95)])], "X").length, 0);
 });
 

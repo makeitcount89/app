@@ -41,10 +41,14 @@ export const CACHE_MINUTES = Number(process.env.CACHE_MINUTES) || 60;
 // The "Refresh odds" button is ignored if the odds are newer than this.
 export const MIN_REFRESH_MINUTES = 5;
 
+// Betfair's commission on net winnings: the market base rate (6% on the
+// markets checked), minus your discount. Lower it to your discounted rate.
+export const BETFAIR_COMMISSION = 0.06;
+
 // Exchanges take commission on winnings, so their odds are reduced to what
 // you actually receive: 1 + (odds - 1) × (1 - commission).
 export function commissionFor(bookmakerKey: string): number {
-  if (bookmakerKey.startsWith("betfair_ex")) return 0.05;
+  if (bookmakerKey.startsWith("betfair_ex")) return BETFAIR_COMMISSION;
   if (bookmakerKey === "matchbook") return 0.02;
   if (bookmakerKey === "smarkets") return 0.02;
   return 0;
@@ -56,3 +60,9 @@ export const SUSPICIOUS_PROFIT_PCT = 10;
 // Middles are shown when the loss if the result misses the gap is at most
 // this % of the total stake.
 export const MIDDLE_MAX_LOSS_PCT = 5;
+
+// Sports left out of the back-and-lay scan because bookmakers and Betfair
+// settle head to head differently. Ice hockey: AU bookmakers often price the
+// 60-minute result, while Betfair's market includes overtime and shootouts, so
+// a tie after 60 minutes can lose both bets. Matched by sport key prefix.
+export const BACKLAY_EXCLUDED_SPORTS = ["icehockey_"];

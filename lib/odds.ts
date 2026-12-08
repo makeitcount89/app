@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, SPORTS } from "../config";
+import { BACKLAY_EXCLUDED_SPORTS, CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, SPORTS } from "../config";
 import { findArbs } from "./arbs";
 import { findMiddles, type Middle } from "./middles";
 import { findBackLays, type BackLay } from "./backlay";
@@ -229,7 +229,9 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
         bookmakersIn(events, books);
         arbs.push(...findArbs(events, sport.title, exclude));
         middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
-        backLays.push(...findBackLays(events, sport.title, exclude));
+        if (!BACKLAY_EXCLUDED_SPORTS.some((p) => sport.key.startsWith(p))) {
+          backLays.push(...findBackLays(events, sport.title, exclude));
+        }
       } catch (e) {
         sports[i] = { title: sport.title, events: 0, error: e instanceof Error ? e.message : String(e) };
       }
