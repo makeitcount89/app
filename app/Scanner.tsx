@@ -369,6 +369,7 @@ function BookmakerPicker({ books, excluded }: { books: BookmakerOption[]; exclud
   const router = useRouter();
   const [off, setOff] = useState<string[]>(excluded);
   const [pending, startTransition] = useTransition();
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => setOff(excluded), [excluded.join(",")]);
 
@@ -386,22 +387,25 @@ function BookmakerPicker({ books, excluded }: { books: BookmakerOption[]; exclud
   const onCount = books.filter((b) => !off.includes(b.key)).length;
 
   return (
-    <section className="picker">
+    <section className={`picker ${expanded ? "" : "collapsed"}`}>
       <div className="picker-head">
-        <h2>
-          Bookmakers{" "}
-          <span className="muted small">
-            {books.length === 0 ? "" : `${onCount} of ${books.length} included`}
-            {pending && " · updating…"}
-          </span>
-        </h2>
-        {books.length > 0 && (
+        <button className="picker-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          <span className="caret">{expanded ? "▾" : "▸"}</span>
+          <h2>
+            Bookmakers{" "}
+            <span className="muted small">
+              {books.length === 0 ? "" : `${onCount} of ${books.length} included`}
+              {pending && " · updating…"}
+            </span>
+          </h2>
+        </button>
+        {expanded && books.length > 0 && (
           <button className="toggle-all" onClick={() => save(allOn ? [...hidden, ...books.map((b) => b.key)] : hidden)}>
             {allOn ? "Deselect all" : "Select all"}
           </button>
         )}
       </div>
-      {books.length === 0 ? (
+      {!expanded ? null : books.length === 0 ? (
         <p className="muted small">The bookmakers in your scan will show here.</p>
       ) : (
         <div className="chips">
