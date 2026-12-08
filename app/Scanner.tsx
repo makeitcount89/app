@@ -16,6 +16,7 @@ interface Props {
   rounding: number;
   suspiciousPct: number;
   minRefreshMinutes: number;
+  oddspapiCacheMinutes: number;
 }
 
 const money = (n: number) =>
@@ -112,7 +113,7 @@ function ago(iso: string | null, now: number) {
   return `${h} h ${min % 60} min ago`;
 }
 
-export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct, minRefreshMinutes }: Props) {
+export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct, minRefreshMinutes, oddspapiCacheMinutes }: Props) {
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [bankroll, setBankroll] = useState(defaultBankroll);
@@ -169,6 +170,12 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                   </>
                 )}
                 {scan.usedBackup && <span className="backup-note"> · using backup key</span>}
+                {scan.bet365.enabled && scan.bet365.requestsLeft !== null && (
+                  <>
+                    {" · "}Bet365: <strong>{scan.bet365.requestsLeft}</strong>
+                    {scan.bet365.requestLimit !== null && ` of ${scan.bet365.requestLimit}`} OddsPapi requests left
+                  </>
+                )}
               </>
             )}
           </p>
@@ -355,7 +362,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           are highlighted. Betfair odds are shown as listed; stakes and profits allow for its commission (see
           BETFAIR_COMMISSION in config.ts). Back &amp; lay isn't shown for ice hockey, where bookmakers' 60-minute prices and
           Betfair's including-overtime market settle differently. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
-          {scan.bet365.enabled && " Bet365 prices come from odds-api.io and are matched to games by team names and start time."}
+          {scan.bet365.enabled &&
+            ` Bet365 prices come from OddsPapi, are matched to games by team names and start time, and are refreshed every ${oddspapiCacheMinutes} minutes (Refresh odds doesn't refetch them, to save requests).`}
         </p>
       </footer>
     </main>

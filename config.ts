@@ -11,18 +11,22 @@ export interface SportConfig {
   key: string; // The Odds API sport key
   title: string;
   regions: string; // comma-separated bookmaker regions: au, us, uk, eu
+  // Where to find the same league on OddsPapi (Bet365 prices). The league is
+  // looked up by name the first time; set tournamentId to skip the lookup or
+  // to fix a wrong pick.
+  oddspapi?: { sport: string; tournament: string; category?: string; tournamentId?: number };
 }
 
 export const SPORTS: SportConfig[] = [
-  { key: "basketball_nbl", title: "NBL", regions: "au" },
-  { key: "basketball_nba", title: "NBA", regions: "au" },
-  { key: "americanfootball_nfl", title: "NFL", regions: "au" },
-  { key: "basketball_ncaab", title: "NCAAB", regions: "au" },
-  { key: "americanfootball_ncaaf", title: "NCAAF", regions: "au" },
-  { key: "icehockey_nhl", title: "NHL", regions: "au" },
-  { key: "soccer_australia_aleague", title: "A-League", regions: "au" },
-  { key: "soccer_epl", title: "EPL", regions: "au" },
-  { key: "aussierules_afl", title: "AFL", regions: "au" },
+  { key: "basketball_nbl", title: "NBL", regions: "au", oddspapi: { sport: "basketball", tournament: "NBL", category: "Australia" } },
+  { key: "basketball_nba", title: "NBA", regions: "au", oddspapi: { sport: "basketball", tournament: "NBA", category: "USA" } },
+  { key: "americanfootball_nfl", title: "NFL", regions: "au", oddspapi: { sport: "american football", tournament: "NFL", category: "USA" } },
+  { key: "basketball_ncaab", title: "NCAAB", regions: "au", oddspapi: { sport: "basketball", tournament: "NCAA", category: "USA" } },
+  { key: "americanfootball_ncaaf", title: "NCAAF", regions: "au", oddspapi: { sport: "american football", tournament: "NCAA", category: "USA" } },
+  { key: "icehockey_nhl", title: "NHL", regions: "au", oddspapi: { sport: "ice hockey", tournament: "NHL", category: "USA" } },
+  { key: "soccer_australia_aleague", title: "A-League", regions: "au", oddspapi: { sport: "soccer", tournament: "A-League", category: "Australia" } },
+  { key: "soccer_epl", title: "EPL", regions: "au", oddspapi: { sport: "soccer", tournament: "Premier League", category: "England", tournamentId: 17 } },
+  { key: "aussierules_afl", title: "AFL", regions: "au", oddspapi: { sport: "aussie rules", tournament: "AFL", category: "Australia" } },
 ];
 
 // Markets to request. Each one multiplies the credit cost.
@@ -67,3 +71,11 @@ export const MIDDLE_MAX_LOSS_PCT = 0;
 // 60-minute result, while Betfair's market includes overtime and shootouts, so
 // a tie after 60 minutes can lose both bets. Matched by sport key prefix.
 export const BACKLAY_EXCLUDED_SPORTS = ["icehockey_"];
+
+// OddsPapi (Bet365 prices, set ODDSPAPI_KEY). The free plan has 250 requests a
+// month, so its odds are kept longer than The Odds API's and "Refresh odds"
+// doesn't refetch them. Overridable with ODDSPAPI_CACHE_MINUTES.
+export const ODDSPAPI_CACHE_MINUTES = Number(process.env.ODDSPAPI_CACHE_MINUTES) || 120;
+
+// Stop asking OddsPapi for odds when this few requests are left this month.
+export const ODDSPAPI_RESERVE = 5;

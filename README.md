@@ -34,18 +34,21 @@ To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MA
 2. Add the environment variable `ODDS_API_KEY` with your Odds API key. Optionally add:
    - `ODDS_API_KEY_2`, `ODDS_API_KEY_3` … (up to `ODDS_API_KEY_9`): backup keys, tried in order. When a key returns out of credits (401) or rate limited (429), the same request is retried with the next one. The page shows the total credits left across all keys (each key's balance is read from the free /sports endpoint), and "using backup key" when it's in use.
    - `CACHE_MINUTES`.
-   - `ODDS_API_IO_KEY`: adds Bet365, which The Odds API doesn't return for Australia, from [odds-api.io](https://odds-api.io). See below.
+   - `ODDSPAPI_KEY`: adds Bet365, which The Odds API doesn't return for Australia, from [OddsPapi](https://oddspapi.io). See below.
 3. Deploy.
 
-## Bet365 (odds-api.io)
+## Bet365 (OddsPapi)
 
-With `ODDS_API_IO_KEY` set, each scanned sport also asks odds-api.io for Bet365's head to head, line and total prices. Bet365 then appears in every scan, in the Bookmakers list and in arbs, middles and back & lays like any other bookmaker.
+With `ODDSPAPI_KEY` set, Bet365's head to head, line and total prices are fetched from OddsPapi and added to the scanned sports. Bet365 then appears in the Bookmakers list and in arbs, middles and back & lays like any other bookmaker.
 
-- Games are matched to The Odds API's by both team names and a start time within 30 minutes. Games that don't match get no Bet365 prices. The footer shows how many games got them per sport.
-- Requests per scanned sport: 1 to list games plus 1 per 10 matched games, cached for `CACHE_MINUTES` like the main odds.
-- New free odds-api.io keys are paused, so this needs a paid plan with Bet365 among its selected bookmakers. Errors from odds-api.io are shown at the top of the page and the scan carries on without Bet365.
-- odds-api.io's Bet365 isn't labelled as the Australian site. Check prices on bet365.com.au before betting.
-- `ODDS_API_IO_BOOKMAKER` changes the bookmaker name requested (default `Bet365`, case-sensitive). Building doesn't call the API.
+- Games are matched to The Odds API's by both team names and a start time within 30 minutes. Games that don't match get no Bet365 prices. The footer shows how many games got them per sport, and the header shows the OddsPapi requests left this month.
+- The free plan has 250 requests a month, so:
+  - Bet365 odds are kept for `ODDSPAPI_CACHE_MINUTES` (default 120). One request covers up to 5 leagues. **Refresh odds** doesn't refetch them.
+  - Sports, markets and the league lookups are kept for 30 days, and team names for 7 days (re-fetched at most daily when new games appear).
+  - When a request fails it isn't retried for 30 minutes, and Bet365 is paused when fewer than 5 requests are left.
+- Leagues are found by the names in `oddspapi` in `config.ts`. If the wrong league is picked, or one isn't found (the error says so), set its `tournamentId` there.
+- OddsPapi's Bet365 isn't labelled as the Australian site. Check prices on bet365.com.au before betting.
+- `ODDSPAPI_BOOKMAKER` changes the bookmaker requested (default `bet365`).
 
 ## Local development
 

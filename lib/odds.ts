@@ -5,7 +5,7 @@ import { BACKLAY_EXCLUDED_SPORTS, CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, S
 import { findArbs } from "./arbs";
 import { findMiddles, type Middle } from "./middles";
 import { findBackLays, type BackLay } from "./backlay";
-import { addBet365, bet365Enabled } from "./oddsapiio";
+import { addBet365, oddspapiEnabled, type Bet365Status } from "./oddspapi";
 import type { ApiEvent, Arb } from "./types";
 
 // ODDS_API_BASE is only for testing against a local stand-in.
@@ -51,7 +51,7 @@ export interface Scan {
   fetchedAt: string | null; // when the oldest cached response was fetched
   credits: KeyCredits[]; // credits left on each key that answered
   usedBackup: boolean; // some odds came from a key other than the first
-  bet365: { enabled: boolean; errors: string[] }; // the odds-api.io source
+  bet365: Bet365Status; // the OddsPapi source
   sample: boolean;
   error?: string;
 }
@@ -116,7 +116,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: bet365Enabled() && !sample, errors: [] }, sample };
+  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: oddspapiEnabled() && !sample, requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [] }, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -202,7 +202,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
   const backLays: BackLay[] = [];
   const books = new Map<string, string>();
   const exclude = new Set(excludedBooks);
-  const bet365Errors = new Set<string>();
+  const fetched: { sport: (typeof chosen)[number]; events: ApiEvent[]; i: number }[] = [];
 
   await Promise.all(
     chosen.map(async (sport, i) => {
@@ -228,22 +228,27 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
           sports[i] = { title: sport.title, events: 0, error: describeError(res.status, await res.text()) };
           return;
         }
-        const raw: ApiEvent[] = await res.json();
-        const b365 = await addBet365(sport.key, raw);
-        if (b365.error) bet365Errors.add(b365.error);
-        const events = b365.events;
-        sports[i] = { title: sport.title, events: events.length, bet365: bet365Enabled() ? b365.matched : undefined };
-        bookmakersIn(events, books);
-        arbs.push(...findArbs(events, sport.title, exclude));
-        middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
-        if (!BACKLAY_EXCLUDED_SPORTS.some((p) => sport.key.startsWith(p))) {
-          backLays.push(...findBackLays(events, sport.title, exclude));
-        }
+        const events: ApiEvent[] = await res.json();
+        sports[i] = { title: sport.title, events: events.length };
+        fetched.push({ sport, events, i });
       } catch (e) {
         sports[i] = { title: sport.title, events: 0, error: e instanceof Error ? e.message : String(e) };
       }
     }),
   );
+
+  // Bet365 from OddsPapi, added to all sports at once (one request covers up to 5 leagues).
+  const { results, status: bet365 } = await addBet365(fetched.map((f) => ({ sport: f.sport, events: f.events })));
+  fetched.forEach(({ sport, i }, n) => {
+    const { events, matched } = results[n];
+    if (bet365.enabled && sport.oddspapi) sports[i] = { ...sports[i], bet365: matched };
+    bookmakersIn(events, books);
+    arbs.push(...findArbs(events, sport.title, exclude));
+    middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
+    if (!BACKLAY_EXCLUDED_SPORTS.some((p) => sport.key.startsWith(p))) {
+      backLays.push(...findBackLays(events, sport.title, exclude));
+    }
+  });
 
   arbs.sort((a, b) => b.profitPct - a.profitPct);
   middles.sort((x, y) => y.missPct - x.missPct || y.hits - x.hits);
@@ -260,7 +265,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: keyList[i].label, remaining })),
     usedBackup,
-    bet365: { enabled: bet365Enabled(), errors: [...bet365Errors] },
+    bet365,
     sample: false,
   };
 }

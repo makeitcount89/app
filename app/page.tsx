@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { DEFAULT_BANKROLL, MIN_REFRESH_MINUTES, STAKE_ROUNDING, SUSPICIOUS_PROFIT_PCT } from "../config";
+import { DEFAULT_BANKROLL, MIN_REFRESH_MINUTES, ODDSPAPI_CACHE_MINUTES, STAKE_ROUNDING, SUSPICIOUS_PROFIT_PCT } from "../config";
 import { EXCLUDE_BOOKS_COOKIE, getScan, parseExcludedBooks, parseSelection, SPORTS_COOKIE } from "../lib/odds";
 import Scanner from "./Scanner";
 
@@ -17,6 +17,7 @@ export default async function Page() {
       rounding={STAKE_ROUNDING}
       suspiciousPct={SUSPICIOUS_PROFIT_PCT}
       minRefreshMinutes={MIN_REFRESH_MINUTES}
+      oddspapiCacheMinutes={ODDSPAPI_CACHE_MINUTES}
     />
   );
 }
