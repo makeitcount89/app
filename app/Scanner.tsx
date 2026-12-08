@@ -182,6 +182,9 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
       </header>
 
       {scan.error && <p className="error">{scan.error}</p>}
+      {scan.bet365.errors.map((e) => (
+        <p key={e} className="error">{e}</p>
+      ))}
 
       <SportPicker options={scan.options} selected={scan.selected} />
       {scan.selected.length > 0 && <BookmakerPicker books={scan.bookmakers} excluded={scan.excludedBooks} />}
@@ -338,6 +341,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
             <span key={s.title} title={s.error}>
               {i > 0 && " · "}
               {s.title}: {s.error ?? `${s.events} games`}
+              {s.bet365 !== undefined && !s.error && ` (Bet365 on ${s.bet365})`}
             </span>
           ))}
         </p>
@@ -351,6 +355,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           are highlighted. Betfair odds are shown as listed; stakes and profits allow for its commission (see
           BETFAIR_COMMISSION in config.ts). Back &amp; lay isn't shown for ice hockey, where bookmakers' 60-minute prices and
           Betfair's including-overtime market settle differently. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
+          {scan.bet365.enabled && " Bet365 prices come from odds-api.io and are matched to games by team names and start time."}
         </p>
       </footer>
     </main>

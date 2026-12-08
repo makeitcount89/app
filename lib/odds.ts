@@ -5,6 +5,7 @@ import { BACKLAY_EXCLUDED_SPORTS, CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, S
 import { findArbs } from "./arbs";
 import { findMiddles, type Middle } from "./middles";
 import { findBackLays, type BackLay } from "./backlay";
+import { addBet365, bet365Enabled } from "./oddsapiio";
 import type { ApiEvent, Arb } from "./types";
 
 // ODDS_API_BASE is only for testing against a local stand-in.
@@ -22,6 +23,7 @@ export interface SportStatus {
   title: string;
   events: number;
   error?: string;
+  bet365?: number; // games with Bet365 prices from odds-api.io
 }
 
 /** A sport you can pick in the selector. */
@@ -49,6 +51,7 @@ export interface Scan {
   fetchedAt: string | null; // when the oldest cached response was fetched
   credits: KeyCredits[]; // credits left on each key that answered
   usedBackup: boolean; // some odds came from a key other than the first
+  bet365: { enabled: boolean; errors: string[] }; // the odds-api.io source
   sample: boolean;
   error?: string;
 }
@@ -113,7 +116,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
+  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: bet365Enabled() && !sample, errors: [] }, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -199,6 +202,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
   const backLays: BackLay[] = [];
   const books = new Map<string, string>();
   const exclude = new Set(excludedBooks);
+  const bet365Errors = new Set<string>();
 
   await Promise.all(
     chosen.map(async (sport, i) => {
@@ -224,8 +228,11 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
           sports[i] = { title: sport.title, events: 0, error: describeError(res.status, await res.text()) };
           return;
         }
-        const events: ApiEvent[] = await res.json();
-        sports[i] = { title: sport.title, events: events.length };
+        const raw: ApiEvent[] = await res.json();
+        const b365 = await addBet365(sport.key, raw);
+        if (b365.error) bet365Errors.add(b365.error);
+        const events = b365.events;
+        sports[i] = { title: sport.title, events: events.length, bet365: bet365Enabled() ? b365.matched : undefined };
         bookmakersIn(events, books);
         arbs.push(...findArbs(events, sport.title, exclude));
         middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
@@ -253,6 +260,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: keyList[i].label, remaining })),
     usedBackup,
+    bet365: { enabled: bet365Enabled(), errors: [...bet365Errors] },
     sample: false,
   };
 }
