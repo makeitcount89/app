@@ -79,3 +79,11 @@ test("runs on a real Odds API response", () => {
     assert.ok(m.hits >= 1 && m.missPct >= -5);
   }
 });
+
+test("with a 0% limit, only middles that break even or profit on a miss are kept", () => {
+  const losing = ev([totals("a", 220.5, 1.95, 1.87), totals("b", 223.5, 1.85, 1.95)]); // −2.5% on a miss
+  const winning = ev([totals("a", 220.5, 2.1, 1.75), totals("b", 223.5, 1.75, 2.05)]); // +3.7% on a miss
+  assert.equal(findMiddles([losing], "X", new Set(), 0).length, 0);
+  const [m] = findMiddles([winning], "X", new Set(), 0);
+  assert.ok(m.missPct > 0);
+});

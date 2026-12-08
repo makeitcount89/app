@@ -58,8 +58,9 @@ export function commissionFor(bookmakerKey: string): number {
 export const SUSPICIOUS_PROFIT_PCT = 10;
 
 // Middles are shown when the loss if the result misses the gap is at most
-// this % of the total stake.
-export const MIDDLE_MAX_LOSS_PCT = 5;
+// this % of the total stake. 0 = only middles that break even or make a profit
+// even if they miss.
+export const MIDDLE_MAX_LOSS_PCT = 0;
 
 // Sports left out of the back-and-lay scan because bookmakers and Betfair
 // settle head to head differently. Ice hockey: AU bookmakers often price the

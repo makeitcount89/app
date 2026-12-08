@@ -343,7 +343,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
         <p>
           Back &amp; lay (blue) backs an outcome at a bookmaker and lays it on Betfair, for the same profit either way;
           liquidity is the money Betfair reports at that lay price. Middles (gold) are two bets on different lines of the same game: if the result lands between the lines, both win;
-          otherwise one wins and you lose a little. Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
+          otherwise one wins and you still break even or better. Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
           placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
           biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Bookmaker names with ↗ open the bet on their site in a new tab: the bet slip where the bookmaker supports it,
           otherwise the market or game page. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
@@ -554,7 +554,7 @@ function MiddleDetail({ middle, bankroll, setBankroll, step, setStep, now }: Omi
             legs={middle.legs}
             plan={plan}
             now={now}
-            allowLoss
+            allowLoss={middle.missPct < 0}
           />
         </div>
       )}
