@@ -173,3 +173,16 @@ table.others tr.best td { font-weight: 600; }
 .picker.collapsed { gap: 0; padding-top: 10px; padding-bottom: 10px; }
 .picker-toggle { display: flex; align-items: baseline; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .picker-toggle .caret { margin: 0; font-size: 12px; width: 10px; }
+
+/* Back & lay */
+:root { --lay: #1d5fa8; --lay-bg: #eaf2fc; --lay-line: #9cc0ea; }
+@media (prefers-color-scheme: dark) { :root { --lay: #7fb4f0; --lay-bg: #142233; --lay-line: #2f5683; } }
+.lay-text { color: var(--lay); }
+.backlays { margin-bottom: 14px; }
+.arbs > li.backlay { background: var(--lay-bg); border-color: var(--lay-line); }
+.arbs > li.backlay.open { border-color: var(--lay); box-shadow: 0 0 0 1px var(--lay); }
+.arbs > li.backlay .row:hover { background: color-mix(in srgb, var(--lay) 8%, transparent); }
+.arbs > li.backlay .profit { color: var(--lay); }
+.arbs > li.backlay .badge { background: var(--lay); }
+.arbs > li.backlay .detail { border-top-color: var(--lay-line); }
+.lay-hit { background: color-mix(in srgb, var(--lay) 10%, transparent); border-color: var(--lay-line); }

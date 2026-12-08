@@ -6,6 +6,7 @@ import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg, LinkKind } from "../lib/types";
 import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
 import type { Middle } from "../lib/middles";
+import { backLayPlan, type BackLay } from "../lib/backlay";
 import { refreshOdds } from "./actions";
 
 interface Props {
@@ -20,6 +21,7 @@ const money = (n: number) =>
   (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signedMoney = (n: number) => (n > 0.004 ? "+" : "") + money(n);
 const pct = (n: number) => `${n.toFixed(2)}%`;
+const money0 = (n: number) => "$" + Math.round(n).toLocaleString("en-AU");
 const ROUNDING_OPTIONS = [1, 5, 10];
 
 function startTime(iso: string) {
@@ -136,7 +138,9 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
   // Hide games that have started: pre-match odds no longer apply.
   const arbs = now === null ? scan.arbs : scan.arbs.filter((a) => Date.parse(a.commenceTime) > now);
   const middles = now === null ? scan.middles : scan.middles.filter((m) => Date.parse(m.commenceTime) > now);
-  const started = scan.arbs.length - arbs.length + (scan.middles.length - middles.length);
+  const backLays = now === null ? scan.backLays : scan.backLays.filter((b) => Date.parse(b.commenceTime) > now);
+  const started =
+    scan.arbs.length - arbs.length + (scan.middles.length - middles.length) + (scan.backLays.length - backLays.length);
 
   const refresh = () =>
     startTransition(async () => {
@@ -182,13 +186,18 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
       {scan.selected.length > 0 && <BookmakerPicker books={scan.bookmakers} excluded={scan.excludedBooks} />}
 
       {scan.selected.length === 0 ? (
-        <p className="empty">Pick the sports to scan above, then press Scan.</p>
+        <p className="empty">Open Sports above, pick the sports to scan, then press Scan.</p>
       ) : (
       <>
       <p className="summary">
         {middles.length > 0 && (
           <>
             <strong className="gold-text">{middles.length}</strong> middle{middles.length === 1 ? "" : "s"} ·{" "}
+          </>
+        )}
+        {backLays.length > 0 && (
+          <>
+            <strong className="lay-text">{backLays.length}</strong> back &amp; lay ·{" "}
           </>
         )}
         <strong>{arbs.length}</strong> arb{arbs.length === 1 ? "" : "s"} found
@@ -230,6 +239,51 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
               </button>
               {open === m.id && (
                 <MiddleDetail middle={m} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {backLays.length > 0 && (
+        <ol className="arbs backlays">
+          {backLays.map((b) => (
+            <li key={b.id} className={`backlay ${open === b.id ? "open" : ""}`}>
+              <button className="row" onClick={() => setOpen(open === b.id ? null : b.id)} aria-expanded={open === b.id}>
+                <span className="profit">
+                  <span className="badge">Back &amp; lay</span>
+                  {pct(b.profitPct)}
+                  <span className="muted small">of back stake</span>
+                </span>
+                <span className="event">
+                  <span className="teams">
+                    {b.away} @ {b.home}
+                  </span>
+                  <span className="muted small">
+                    {b.sport} · Head to head · <span suppressHydrationWarning>{startTime(b.commenceTime)}</span>
+                  </span>
+                </span>
+                <span className="legs">
+                  <span className="leg">
+                    <span>Back {b.outcome}</span>
+                    <strong>{b.back.price.toFixed(2)}</strong>
+                    <span className="book">{b.back.bookmaker}</span>
+                    <Edge leg={b.back} legs={[b.back]} />
+                    <PriceAge iso={b.back.lastUpdate} now={now} />
+                  </span>
+                  <span className="leg">
+                    <span>Lay {b.outcome}</span>
+                    <strong>{b.lay.price.toFixed(2)}</strong>
+                    <span className="book">{b.lay.exchange}</span>
+                    <span className="edge" title="Money available at this lay price, as reported by the exchange">
+                      {b.lay.liquidity === undefined ? <span className="muted">—</span> : money0(b.lay.liquidity)}
+                    </span>
+                    <PriceAge iso={b.lay.lastUpdate} now={now} />
+                  </span>
+                </span>
+              </button>
+              {open === b.id && (
+                <BackLayDetail item={b} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />
               )}
             </li>
           ))}
@@ -287,7 +341,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           ))}
         </p>
         <p>
-          Middles (gold) are two bets on different lines of the same game: if the result lands between the lines, both win;
+          Back &amp; lay (blue) backs an outcome at a bookmaker and lays it on Betfair, for the same profit either way;
+          liquidity is the money Betfair reports at that lay price. Middles (gold) are two bets on different lines of the same game: if the result lands between the lines, both win;
           otherwise one wins and you lose a little. Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
           placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
           biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Bookmaker names with ↗ open the bet on their site in a new tab: the bet slip where the bookmaker supports it,
@@ -324,20 +379,35 @@ function SportPicker({ options, selected }: { options: SportOption[]; selected: 
   const changed = draft.slice().sort().join(",") !== selected.slice().sort().join(",");
   const cost = options.filter((o) => o.active && draft.includes(o.key)).reduce((s, o) => s + o.cost, 0);
 
+  const [expanded, setExpanded] = useState(false);
   const apply = () => {
     document.cookie = `sports=${draft.join(",")}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax`;
     startTransition(() => router.refresh());
   };
+  const selectedTitles = options.filter((o) => selected.includes(o.key)).map((o) => o.title);
 
   return (
-    <section className="picker">
+    <section className={`picker ${expanded ? "" : "collapsed"}`}>
       <div className="picker-head">
-        <h2>Sports</h2>
-        <span className="picker-links">
-          <button onClick={() => setDraft(options.filter((o) => o.active).map((o) => o.key))}>All in season</button>
-          <button onClick={() => setDraft([])}>None</button>
-        </span>
+        <button className="picker-toggle" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          <span className="caret">{expanded ? "▾" : "▸"}</span>
+          <h2>
+            Sports{" "}
+            <span className="muted small">
+              {selectedTitles.length ? selectedTitles.join(", ") : "none selected: click to choose"}
+              {pending && " · scanning…"}
+            </span>
+          </h2>
+        </button>
+        {expanded && (
+          <span className="picker-links">
+            <button onClick={() => setDraft(options.filter((o) => o.active).map((o) => o.key))}>All in season</button>
+            <button onClick={() => setDraft([])}>None</button>
+          </span>
+        )}
       </div>
+      {expanded && (
+      <>
       <div className="chips">
         {options.map((o) => (
           <label key={o.key} className={`chip ${draft.includes(o.key) ? "on" : ""} ${o.active ? "" : "off-season"}`}>
@@ -357,6 +427,8 @@ function SportPicker({ options, selected }: { options: SportOption[]; selected: 
             : `Up to ${cost} credits per scan. Sports scanned recently come from the cache for free.`}
         </span>
       </div>
+      </>
+      )}
     </section>
   );
 }
@@ -483,6 +555,105 @@ function MiddleDetail({ middle, bankroll, setBankroll, step, setStep, now }: Omi
             now={now}
             allowLoss
           />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Stakes for a back-and-lay: the back stake at the bookmaker, the lay stake and liability on the exchange. */
+function BackLayDetail({ item, bankroll, setBankroll, step, setStep, now }: Omit<DetailProps, "arb"> & { item: BackLay }) {
+  const { back, lay } = item;
+  const backStake = step > 0 ? Math.max(step, Math.round(bankroll / step) * step) : bankroll;
+  const plan = bankroll > 0 ? backLayPlan(backStake, back.effectivePrice, lay) : null;
+  // The biggest back stake the reported liquidity can cover.
+  const maxBack = lay.liquidity !== undefined ? (lay.liquidity * (lay.price - lay.commission)) / back.effectivePrice : undefined;
+  const short = plan && lay.liquidity !== undefined && plan.layStake > lay.liquidity;
+
+  return (
+    <div className="detail">
+      <StakeControls bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />
+      <p className="muted small">
+        The amount is your back stake at the bookmaker, rounded to ${step}. The lay stake on {lay.exchange} is exact, to the
+        cent, so the result is the same either way.
+      </p>
+      {plan && (
+        <div className="plans">
+          <section>
+            <table>
+              <thead>
+                <tr>
+                  <th>Bet</th>
+                  <th>Where</th>
+                  <th className="num">Odds</th>
+                  <th className="num">Stake</th>
+                  <th className="num" title="What you lose on the exchange if the outcome wins">Liability</th>
+                  <th className="num" title="Money available at this lay price, as reported by the exchange">Liquidity</th>
+                  <th className="num">Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Back {item.outcome}</td>
+                  <td>
+                    <BookLink name={back.bookmaker} link={back.link} kind={back.linkKind} outcome={item.outcome} />
+                  </td>
+                  <td className="num">{back.price.toFixed(2)}</td>
+                  <td className="num">{money(plan.backStake)}</td>
+                  <td className="num muted">–</td>
+                  <td className="num muted">–</td>
+                  <td className="num">
+                    <PriceAge iso={back.lastUpdate} now={now} />
+                  </td>
+                </tr>
+                <tr>
+                  <td>Lay {item.outcome}</td>
+                  <td>
+                    <BookLink name={lay.exchange} link={lay.link} kind={lay.linkKind} outcome={item.outcome} />
+                    <span className="muted small"> · {(lay.commission * 100).toFixed(0)}% commission</span>
+                  </td>
+                  <td className="num">{lay.price.toFixed(2)}</td>
+                  <td className="num">{money(plan.layStake)}</td>
+                  <td className="num">{money(plan.liability)}</td>
+                  <td className={`num ${short ? "neg" : ""}`}>{lay.liquidity === undefined ? "not reported" : money(lay.liquidity)}</td>
+                  <td className="num">
+                    <PriceAge iso={lay.lastUpdate} now={now} />
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={3}>Money needed (back stake + liability)</td>
+                  <td className="num" colSpan={2}>
+                    {money(plan.capital)}
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
+            </table>
+          </section>
+          <p className="middle-hit lay-hit">
+            If {item.outcome} wins: <strong className={plan.ifWins >= 0 ? "pos" : "neg"}>{signedMoney(plan.ifWins)}</strong>
+            {" · "}If {item.outcome} doesn't win:{" "}
+            <strong className={plan.ifLoses >= 0 ? "pos" : "neg"}>{signedMoney(plan.ifLoses)}</strong>
+            <span className="muted small"> (after {(lay.commission * 100).toFixed(0)}% commission)</span>
+          </p>
+          {lay.liquidity === undefined ? (
+            <p className="muted small">
+              {lay.exchange} didn't report how much is available at this price. Check the exchange before betting: if there
+              isn't enough, part of the lay may only match at worse odds.
+            </p>
+          ) : short ? (
+            <p className="warn small">
+              Only {money(lay.liquidity)} is available at {lay.price.toFixed(2)}, but the lay stake is {money(plan.layStake)}.
+              The rest may only match at worse odds. A back stake of about {money(Math.floor(maxBack!))} or less fits.
+            </p>
+          ) : (
+            <p className="muted small">
+              {money(lay.liquidity)} is available at this lay price, enough for a back stake of up to about{" "}
+              {money(Math.floor(maxBack!))}.
+            </p>
+          )}
         </div>
       )}
     </div>

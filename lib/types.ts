@@ -4,6 +4,7 @@ export interface ApiOutcome {
   price: number;
   point?: number;
   link?: string | null; // betslip link (includeLinks=true)
+  bet_limit?: number | null; // money available at this price, mainly exchanges (includeBetLimits=true)
 }
 export interface ApiMarket {
   key: string;

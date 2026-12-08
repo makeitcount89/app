@@ -4,6 +4,7 @@ import path from "node:path";
 import { CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, SPORTS } from "../config";
 import { findArbs } from "./arbs";
 import { findMiddles, type Middle } from "./middles";
+import { findBackLays, type BackLay } from "./backlay";
 import type { ApiEvent, Arb } from "./types";
 
 // ODDS_API_BASE is only for testing against a local stand-in.
@@ -39,6 +40,7 @@ export interface KeyCredits {
 export interface Scan {
   arbs: Arb[];
   middles: Middle[];
+  backLays: BackLay[];
   sports: SportStatus[];
   options: SportOption[];
   selected: string[];
@@ -111,7 +113,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], middles: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
+  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -126,6 +128,7 @@ function sampleScan(selected: string[], excludedBooks: string[]): Scan {
     bookmakers: sortedBooks(books),
     arbs: findArbs(events, "NBA", new Set(excludedBooks)),
     middles: findMiddles(events, "NBA", new Set(excludedBooks), MIDDLE_MAX_LOSS_PCT),
+    backLays: findBackLays(events, "NBA", new Set(excludedBooks)),
     sports: [{ title: "NBA (sample data)", events: events.length }],
   };
 }
@@ -193,6 +196,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
   const sports: SportStatus[] = [];
   const arbs: Arb[] = [];
   const middles: Middle[] = [];
+  const backLays: BackLay[] = [];
   const books = new Map<string, string>();
   const exclude = new Set(excludedBooks);
 
@@ -204,7 +208,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
       }
       const urlFor = (key: string) =>
         `${BASE}/sports/${sport.key}/odds?regions=${sport.regions}` +
-        `&markets=${MARKETS.join(",")}&oddsFormat=decimal&includeLinks=true&apiKey=${key}`;
+        `&markets=${MARKETS.join(",")}&oddsFormat=decimal&includeLinks=true&includeBetLimits=true&apiKey=${key}`;
       try {
         const { res, keyIndex } = await fetchWithFallback(
           keys,
@@ -225,6 +229,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
         bookmakersIn(events, books);
         arbs.push(...findArbs(events, sport.title, exclude));
         middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
+        backLays.push(...findBackLays(events, sport.title, exclude));
       } catch (e) {
         sports[i] = { title: sport.title, events: 0, error: e instanceof Error ? e.message : String(e) };
       }
@@ -233,9 +238,11 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
 
   arbs.sort((a, b) => b.profitPct - a.profitPct);
   middles.sort((x, y) => y.missPct - x.missPct || y.hits - x.hits);
+  backLays.sort((a, b) => b.profitPct - a.profitPct);
   return {
     arbs,
     middles,
+    backLays,
     sports,
     options,
     selected,
