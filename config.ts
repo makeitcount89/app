@@ -52,3 +52,7 @@ export function commissionFor(bookmakerKey: string): number {
 
 // Arbs above this profit are usually stale or mispriced odds: flag them.
 export const SUSPICIOUS_PROFIT_PCT = 10;
+
+// Middles are shown when the loss if the result misses the gap is at most
+// this % of the total stake.
+export const MIDDLE_MAX_LOSS_PCT = 5;

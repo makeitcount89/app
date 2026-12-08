@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg, LinkKind } from "../lib/types";
 import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
+import type { Middle } from "../lib/middles";
 import { refreshOdds } from "./actions";
 
 interface Props {
@@ -134,7 +135,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
 
   // Hide games that have started: pre-match odds no longer apply.
   const arbs = now === null ? scan.arbs : scan.arbs.filter((a) => Date.parse(a.commenceTime) > now);
-  const started = scan.arbs.length - arbs.length;
+  const middles = now === null ? scan.middles : scan.middles.filter((m) => Date.parse(m.commenceTime) > now);
+  const started = scan.arbs.length - arbs.length + (scan.middles.length - middles.length);
 
   const refresh = () =>
     startTransition(async () => {
@@ -196,9 +198,55 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
       ) : (
       <>
       <p className="summary">
-        <strong>{arbs.length}</strong> arb{arbs.length === 1 ? "" : "s"} found, most profitable first
+        {middles.length > 0 && (
+          <>
+            <strong className="gold-text">{middles.length}</strong> middle{middles.length === 1 ? "" : "s"} ·{" "}
+          </>
+        )}
+        <strong>{arbs.length}</strong> arb{arbs.length === 1 ? "" : "s"} found
         {started > 0 && <span className="muted"> · {started} hidden because the game has started</span>}
       </p>
+
+      {middles.length > 0 && (
+        <ol className="arbs middles">
+          {middles.map((m) => (
+            <li key={m.id} className={`middle ${open === m.id ? "open" : ""}`}>
+              <button className="row" onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id}>
+                <span className="profit">
+                  <span className="badge">Middle</span>
+                  +{m.hitPct.toFixed(0)}%
+                  <span className="muted small">
+                    {m.missPct >= 0 ? `+${m.missPct.toFixed(2)}` : m.missPct.toFixed(2)}% if it misses
+                  </span>
+                </span>
+                <span className="event">
+                  <span className="teams">
+                    {m.away} @ {m.home}
+                  </span>
+                  <span className="muted small">
+                    {m.sport} · both win on <strong className="gold-text">{m.window}</strong> ·{" "}
+                    <span suppressHydrationWarning>{startTime(m.commenceTime)}</span>
+                  </span>
+                </span>
+                <span className="legs">
+                  {m.legs.map((l) => (
+                    <span key={l.outcome} className="leg">
+                      <span>{l.outcome}</span>
+                      <strong>{l.price.toFixed(2)}</strong>
+                      <span className="book">{l.bookmaker}</span>
+                      <Edge leg={l} legs={m.legs} />
+                      <PriceAge iso={l.lastUpdate} now={now} />
+                    </span>
+                  ))}
+                </span>
+              </button>
+              {open === m.id && (
+                <MiddleDetail middle={m} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
 
       {arbs.length === 0 ? (
         <p className="empty">No markets under 100% right now.</p>
@@ -251,7 +299,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           ))}
         </p>
         <p>
-          Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
+          Middles (gold) are two bets on different lines of the same game: if the result lands between the lines, both win;
+          otherwise one wins and you lose a little. Odds move fast and bookmakers can void or limit bets. Check every price on the bookmaker's site before
           placing, and place the longest odds first. The % next to each price is how far it is above the next best bookmaker's price for the same outcome; the
           biggest outlier in each arb is highlighted, and is the price most likely to be a mistake or to move. Bookmaker names with ↗ open the bet on their site in a new tab: the bet slip where the bookmaker supports it,
           otherwise the market or game page. Times next to each price show how long ago the bookmaker last updated it; prices older than {STALE_MINUTES} minutes
@@ -380,16 +429,9 @@ function BookmakerPicker({ books, excluded }: { books: BookmakerOption[]; exclud
   );
 }
 
-function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps) {
-  const prices = arb.legs.map((l) => l.effectivePrice);
-  const valid = bankroll > 0;
-  const even = valid ? equalProfit(prices, bankroll, step) : null;
-  const longshot = valid ? breakEvenLongshot(prices, bankroll, step) : null;
-  const longLeg = arb.legs[prices.indexOf(Math.max(...prices))];
-
+function StakeControls({ bankroll, setBankroll, step, setStep }: Omit<DetailProps, "arb" | "now">) {
   return (
-    <div className="detail">
-      <div className="controls">
+    <div className="controls">
       <label>
         Amount to bet{" "}
         <span className="money-input">
@@ -411,7 +453,60 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
           </button>
         ))}
       </div>
-      </div>
+    </div>
+  );
+}
+
+/** Stakes for a middle: the same return whichever single bet wins, and both returns if the middle hits. */
+function MiddleDetail({ middle, bankroll, setBankroll, step, setStep, now }: Omit<DetailProps, "arb"> & { middle: Middle }) {
+  const prices = middle.legs.map((l) => l.effectivePrice);
+  const plan = bankroll > 0 ? equalProfit(prices, bankroll, step) : null;
+  const both = plan ? plan.rows[0].payout + plan.rows[1].payout - plan.totalStake : 0;
+
+  return (
+    <div className="detail">
+      <StakeControls bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />
+      {plan && (
+        <div className="plans">
+          <p className="middle-hit">
+            If the result is <strong>{middle.window}</strong>, both bets win:{" "}
+            <strong className="gold-text">{signedMoney(both)}</strong>
+            <span className="muted">
+              {" "}
+              ({middle.hits} winning number{middle.hits === 1 ? "" : "s"})
+            </span>
+          </p>
+          <PlanTable
+            title="Stakes, and the result if only one bet wins"
+            note={
+              (middle.missPct >= 0
+                ? "This is also an arb: you make a profit even if the middle misses."
+                : "If the result misses the middle, one bet wins and you lose a little.") +
+              (middle.canPush
+                ? " A whole-number line can land exactly: that bet is refunded and the other one wins."
+                : "")
+            }
+            legs={middle.legs}
+            plan={plan}
+            now={now}
+            allowLoss
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps) {
+  const prices = arb.legs.map((l) => l.effectivePrice);
+  const valid = bankroll > 0;
+  const even = valid ? equalProfit(prices, bankroll, step) : null;
+  const longshot = valid ? breakEvenLongshot(prices, bankroll, step) : null;
+  const longLeg = arb.legs[prices.indexOf(Math.max(...prices))];
+
+  return (
+    <div className="detail">
+      <StakeControls bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />
       {even && longshot && (
         <div className="plans">
           <PlanTable
@@ -483,7 +578,21 @@ function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
   );
 }
 
-function PlanTable({ title, note, legs, plan, now }: { title: string; note?: string; legs: Leg[]; plan: StakePlan; now: number | null }) {
+function PlanTable({
+  title,
+  note,
+  legs,
+  plan,
+  now,
+  allowLoss = false,
+}: {
+  title: string;
+  note?: string;
+  legs: Leg[];
+  plan: StakePlan;
+  now: number | null;
+  allowLoss?: boolean;
+}) {
   const [shown, setShown] = useState<string[]>([]);
   const toggle = (outcome: string) =>
     setShown((s) => (s.includes(outcome) ? s.filter((o) => o !== outcome) : [...s, outcome]));
@@ -492,7 +601,7 @@ function PlanTable({ title, note, legs, plan, now }: { title: string; note?: str
     <section>
       <h3>{title}</h3>
       {note && <p className="muted small">{note}</p>}
-      {plan.minProfit < -0.004 && (
+      {!allowLoss && plan.minProfit < -0.004 && (
         <p className="warn small">
           Rounding means one result loses money here. Try smaller rounding or a bigger amount.
         </p>

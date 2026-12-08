@@ -6,6 +6,7 @@ Finds sports betting arbitrage: markets where backing every outcome at the best 
 
 - **Sports:** pick which sports to scan. Nothing is selected at first, and your choice is remembered in a browser cookie. Only the selected sports are requested from the API, so each one you leave off saves 3 credits per scan. Out-of-season sports can't be picked.
 - **Bookmakers:** untick any bookmaker you can't or don't want to use, or use the Select all / Deselect all button. Arbs are worked out again from the cached odds without them, so this costs no credits. Your choice is remembered in a cookie, and new bookmakers start included.
+- **Middles (gold, at the top):** two bets on different lines of the same game, such as Over 220.5 at one bookmaker and Under 223.5 at another. If the result lands between the lines (221–223), both bets win; otherwise one wins and you lose a little. Shown when that loss is at most `MIDDLE_MAX_LOSS_PCT` (5%) of the stake, sorted by the smallest loss. Clicking one shows the stakes, the profit if the middle hits, and the loss if it misses.
 - **List:** every arb across the selected sports, sorted by profit. Each row shows the bookmaker and odds for each outcome. Head to head, line (spreads) and totals markets are all checked. Games that have started are hidden.
 - **Click a row** for stakes on the amount you enter (default $200):
   - **Same profit whatever happens:** the bankroll split so every result pays the same.
@@ -29,7 +30,7 @@ To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MA
 
 1. Import the repo in Vercel.
 2. Add the environment variable `ODDS_API_KEY` with your Odds API key. Optionally add:
-   - `ODDS_API_KEY_2`: a backup key. When the main key returns out of credits (401) or rate limited (429), the same request is retried with the backup key. The page shows the total credits left across both keys with a breakdown (each key's balance is read from the free /sports endpoint), and "using backup key" when it's in use.
+   - `ODDS_API_KEY_2`, `ODDS_API_KEY_3` … (up to `ODDS_API_KEY_9`): backup keys, tried in order. When a key returns out of credits (401) or rate limited (429), the same request is retried with the next one. The page shows the total credits left across both keys with a breakdown (each key's balance is read from the free /sports endpoint), and "using backup key" when it's in use.
    - `CACHE_MINUTES`.
 3. Deploy. Building doesn't call the API.
 

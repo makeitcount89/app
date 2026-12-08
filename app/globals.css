@@ -153,3 +153,19 @@ table.others tr.best td { font-weight: 600; }
 .book-link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 .book-link .ext { margin-left: 3px; font-size: 11px; color: var(--accent); }
 .backup-note { color: var(--warn); font-weight: 600; }
+
+/* Middles */
+:root { --gold: #a86f00; --gold-bg: #fff7e0; --gold-line: #e5b84a; }
+@media (prefers-color-scheme: dark) { :root { --gold: #f2c14e; --gold-bg: #2e2511; --gold-line: #8a6a1f; } }
+.gold-text { color: var(--gold); }
+.middles { margin-bottom: 14px; }
+.arbs > li.middle { background: var(--gold-bg); border-color: var(--gold-line); }
+.arbs > li.middle.open { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.arbs > li.middle .row:hover { background: color-mix(in srgb, var(--gold) 8%, transparent); }
+.arbs > li.middle .profit { color: var(--gold); }
+.arbs > li.middle .detail { border-top-color: var(--gold-line); }
+.badge {
+  align-self: flex-start; margin-bottom: 2px; padding: 1px 8px; border-radius: 99px;
+  background: var(--gold); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.middle-hit { padding: 10px 14px; border-radius: 8px; background: color-mix(in srgb, var(--gold) 12%, transparent); border: 1px solid var(--gold-line); }

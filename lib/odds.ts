@@ -1,8 +1,9 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CACHE_MINUTES, MARKETS, SPORTS } from "../config";
+import { CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, SPORTS } from "../config";
 import { findArbs } from "./arbs";
+import { findMiddles, type Middle } from "./middles";
 import type { ApiEvent, Arb } from "./types";
 
 // ODDS_API_BASE is only for testing against a local stand-in.
@@ -31,12 +32,13 @@ export interface SportOption {
 }
 
 export interface KeyCredits {
-  label: string; // "Main key", "Backup key"
+  label: string; // "Key 1", "Key 2" ...
   remaining: number;
 }
 
 export interface Scan {
   arbs: Arb[];
+  middles: Middle[];
   sports: SportStatus[];
   options: SportOption[];
   selected: string[];
@@ -44,7 +46,7 @@ export interface Scan {
   excludedBooks: string[];
   fetchedAt: string | null; // when the oldest cached response was fetched
   credits: KeyCredits[]; // credits left on each key that answered
-  usedBackup: boolean; // some odds came from the backup key
+  usedBackup: boolean; // some odds came from a key other than the first
   sample: boolean;
   error?: string;
 }
@@ -70,13 +72,17 @@ function sortedBooks(m: Map<string, string>): BookmakerOption[] {
   return [...m].map(([key, title]) => ({ key, title })).sort((a, b) => a.title.localeCompare(b.title));
 }
 
-const KEY_LABELS = ["Main key", "Backup key"];
+// API keys, tried in order: ODDS_API_KEY, then ODDS_API_KEY_2, ODDS_API_KEY_3 ...
+// Each one is used only when every key before it is out of credits.
+const MAX_KEYS = 9;
 
-/** The main key, then the backup key used when the main one runs out of credits. */
-function apiKeys(): string[] {
-  return [process.env.ODDS_API_KEY, process.env.ODDS_API_KEY_2]
-    .map((k) => k?.trim())
-    .filter((k): k is string => !!k);
+function apiKeyList(): { key: string; label: string }[] {
+  const out: { key: string; label: string }[] = [];
+  for (let n = 1; n <= MAX_KEYS; n++) {
+    const key = process.env[n === 1 ? "ODDS_API_KEY" : `ODDS_API_KEY_${n}`]?.trim();
+    if (key) out.push({ key, label: `Key ${n}` });
+  }
+  return out;
 }
 
 /** 401 (out of credits, or a bad key) and 429 (rate limited) are worth retrying with the next key. */
@@ -105,7 +111,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
+  return { arbs: [], middles: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -119,12 +125,13 @@ function sampleScan(selected: string[], excludedBooks: string[]): Scan {
     ...emptyScan(selected, excludedBooks, options, true),
     bookmakers: sortedBooks(books),
     arbs: findArbs(events, "NBA", new Set(excludedBooks)),
+    middles: findMiddles(events, "NBA", new Set(excludedBooks), MIDDLE_MAX_LOSS_PCT),
     sports: [{ title: "NBA (sample data)", events: events.length }],
   };
 }
 
 function describeError(status: number, body: string): string {
-  if (status === 401) return "Out of API credits, or the key was rejected (401). Check ODDS_API_KEY and ODDS_API_KEY_2.";
+  if (status === 401) return "Out of API credits, or the key was rejected (401). Check your ODDS_API_KEY variables.";
   if (status === 429) return "Rate limited (429). Try again shortly.";
   try {
     return `API error ${status}: ${JSON.parse(body).message ?? body}`;
@@ -164,7 +171,8 @@ async function activeSportKeys(keys: string[], credits: Map<number, number>): Pr
 
 /** Scan the selected sports. Sports that aren't selected cost nothing. */
 export async function getScan(selected: string[], excludedBooks: string[] = []): Promise<Scan> {
-  const keys = apiKeys();
+  const keyList = apiKeyList();
+  const keys = keyList.map((k) => k.key);
   if (keys.length === 0 || process.env.USE_SAMPLE_DATA === "1") return sampleScan(selected, excludedBooks);
 
   const credits = new Map<number, number>();
@@ -184,6 +192,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
   let usedBackup = false;
   const sports: SportStatus[] = [];
   const arbs: Arb[] = [];
+  const middles: Middle[] = [];
   const books = new Map<string, string>();
   const exclude = new Set(excludedBooks);
 
@@ -215,6 +224,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
         sports[i] = { title: sport.title, events: events.length };
         bookmakersIn(events, books);
         arbs.push(...findArbs(events, sport.title, exclude));
+        middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
       } catch (e) {
         sports[i] = { title: sport.title, events: 0, error: e instanceof Error ? e.message : String(e) };
       }
@@ -222,15 +232,17 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
   );
 
   arbs.sort((a, b) => b.profitPct - a.profitPct);
+  middles.sort((x, y) => y.missPct - x.missPct || y.hits - x.hits);
   return {
     arbs,
+    middles,
     sports,
     options,
     selected,
     bookmakers: sortedBooks(books),
     excludedBooks,
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
-    credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: KEY_LABELS[i], remaining })),
+    credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: keyList[i].label, remaining })),
     usedBackup,
     sample: false,
   };
