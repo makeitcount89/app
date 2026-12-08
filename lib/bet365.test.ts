@@ -143,3 +143,21 @@ test("leagues are picked by name and country, exact names first", () => {
   assert.equal(pickTournament(list, { tournament: "NCAA", category: "USA" })?.id, 5);
   assert.equal(pickTournament(list, { tournament: "AFL", category: "Australia" }), null);
 });
+
+test("Bet365 and Betfair prices are found for each leg, best or not", async () => {
+  const { WATCHED_BOOKS, watchedPrice } = await import("./arbs.ts");
+  const book = (key: string, title: string, a: number, b: number) => ({
+    key,
+    title,
+    markets: [{ key: "h2h", outcomes: [{ name: "Phoenix Suns", price: a }, { name: "Utah Jazz", price: b }] }],
+  });
+  const events = [ev("b", "Phoenix Suns", "Utah Jazz", T, [book("sportsbet", "SportsBet", 2.3, 1.7), book("tab", "TAB", 1.7, 2.2), book("bet365", "Bet365", 2.1, 1.8), book("betfair_ex_au", "Betfair", 2.2, 1.85)])];
+  const arb = findArbs(events, "NBA", new Set()).find((a) => a.market === "h2h")!;
+  const suns = arb.legs.find((l) => l.outcome === "Phoenix Suns")!;
+  const [bet365, betfair] = WATCHED_BOOKS.map((b) => watchedPrice(suns, b.matches));
+  assert.equal(suns.bookmaker, "SportsBet");
+  assert.equal(bet365?.price, 2.1);
+  assert.equal(betfair?.price, 2.2);
+  const jazz = arb.legs.find((l) => l.outcome === "Utah Jazz")!;
+  assert.equal(watchedPrice(jazz, WATCHED_BOOKS[1].matches)?.price, 1.85);
+});

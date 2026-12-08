@@ -36,6 +36,7 @@ export type LinkKind = "betslip" | "market" | "event";
 
 export interface OtherPrice {
   bookmaker: string;
+  bookmakerKey?: string;
   price: number;
   effectivePrice: number;
   lastUpdate?: string;

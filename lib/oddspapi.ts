@@ -225,6 +225,12 @@ export interface Bet365Status {
   requestLimit: number | null;
   fetchedAt: string | null;
   errors: string[];
+  // How far it got, for the footer: which leagues were found, how many market
+  // IDs were recognised, how many games had Bet365 odds, and how many had names.
+  leagues: { title: string; tournamentId: number }[];
+  markets: number | null;
+  oddsGames: number | null;
+  namedGames: number | null;
 }
 
 /**
@@ -236,7 +242,17 @@ export async function addBet365(
   scanned: { sport: SportConfig; events: ApiEvent[] }[],
 ): Promise<{ results: { events: ApiEvent[]; matched: number }[]; status: Bet365Status }> {
   const unchanged = scanned.map((s) => ({ events: s.events, matched: 0 }));
-  const status: Bet365Status = { enabled: oddspapiEnabled(), requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [] };
+  const status: Bet365Status = {
+    enabled: oddspapiEnabled(),
+    requestsLeft: null,
+    requestLimit: null,
+    fetchedAt: null,
+    errors: [],
+    leagues: [],
+    markets: null,
+    oddsGames: null,
+    namedGames: null,
+  };
   if (!status.enabled) return { results: unchanged, status };
 
   const quota = await requestsLeft();
@@ -274,6 +290,7 @@ export async function addBet365(
     if (t) tournamentOf.set(sport, t.id);
     else status.errors.push(`OddsPapi: couldn't find ${sport.title} ("${want.tournament}"). Set its tournamentId in config.ts.`);
   }
+  status.leagues = [...tournamentOf].map(([sport, tournamentId]) => ({ title: sport.title, tournamentId }));
   if (!tournamentOf.size) return { results: unchanged, status };
 
   // Market IDs for every sport in config, so one cached copy serves any selection.
@@ -281,6 +298,7 @@ export async function addBet365(
   const soccer = sports.data.filter((s) => s.name.split("|").some((n) => norm(n) === "soccer")).map((s) => s.id);
   const markets = await attempt(() => getMarkets(ids.sort((a, b) => a - b), soccer.filter((id) => ids.includes(id)).sort((a, b) => a - b)));
   if (!markets.ok) return { results: unchanged, status: { ...status, errors: [...status.errors, markets.error] } };
+  status.markets = Object.keys(markets.data).length;
 
   // Bet365 odds, up to 5 leagues per request.
   const tids = [...new Set(tournamentOf.values())].sort((a, b) => a - b);
@@ -312,6 +330,8 @@ export async function addBet365(
   }
 
   const ext: ExtFixture[] = withNames(fixtures, names, status.fetchedAt ?? new Date().toISOString());
+  status.oddsGames = fixtures.length;
+  status.namedGames = ext.length;
   const results = scanned.map((s) => {
     const tid = tournamentOf.get(s.sport);
     if (tid === undefined) return { events: s.events, matched: 0 };

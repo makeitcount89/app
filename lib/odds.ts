@@ -116,7 +116,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: oddspapiEnabled() && !sample, requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [] }, sample };
+  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: oddspapiEnabled() && !sample, requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [], leagues: [], markets: null, oddsGames: null, namedGames: null }, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -260,7 +260,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     sports,
     options,
     selected,
-    bookmakers: sortedBooks(books),
+    bookmakers: sortedBooks(bet365.enabled && !books.has("bet365") ? books.set("bet365", "Bet365 (no prices yet)") : books),
     excludedBooks,
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: keyList[i].label, remaining })),

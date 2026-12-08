@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg, LinkKind } from "../lib/types";
-import { chooseLeg, legOptions } from "../lib/arbs";
+import { chooseLeg, legOptions, WATCHED_BOOKS, watchedPrice } from "../lib/arbs";
 import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
 import type { Middle } from "../lib/middles";
 import { backLayPlan, type BackLay } from "../lib/backlay";
@@ -101,6 +101,39 @@ function BookLink({ name, link, kind, outcome }: { name: string; link?: string; 
         ↗
       </span>
     </a>
+  );
+}
+
+/** One line saying how far the Bet365 (OddsPapi) step got, so a missing Bet365 can be explained. */
+function bet365Summary(scan: Scan): string {
+  const b = scan.bet365;
+  const parts: string[] = ["Bet365 (OddsPapi):"];
+  if (b.leagues.length) parts.push(`leagues ${b.leagues.map((l) => `${l.title} #${l.tournamentId}`).join(", ")};`);
+  else if (!b.errors.length) parts.push("no leagues looked up yet;");
+  if (b.markets !== null) parts.push(`${b.markets} market types recognised;`);
+  if (b.oddsGames !== null) parts.push(`Bet365 odds for ${b.oddsGames} games, ${b.namedGames ?? 0} with team names.`);
+  if (b.markets === 0) parts.push("No markets recognised, so no Bet365 prices can be read.");
+  else if (b.oddsGames === 0) parts.push("OddsPapi returned no Bet365 odds for these leagues.");
+  if (b.errors.length) parts.push(`Errors: ${b.errors.length} (shown at the top).`);
+  return parts.join(" ");
+}
+
+/** Bet365's and Betfair's prices for this outcome, shown even when they aren't the best. */
+function Watched({ leg, showBet365 }: { leg: Leg; showBet365: boolean }) {
+  const books = WATCHED_BOOKS.filter((b) => b.label !== "Bet365" || showBet365);
+  return (
+    <span className="watch">
+      {books.map((b, i) => {
+        const p = watchedPrice(leg, b.matches);
+        const isLeg = p !== null && b.matches(leg.bookmakerKey);
+        return (
+          <Fragment key={b.label}>
+            {i > 0 && " · "}
+            {b.label} {p ? <span className={isLeg ? "watch-best" : undefined}>{p.price.toFixed(2)}</span> : "–"}
+          </Fragment>
+        );
+      })}
+    </span>
   );
 }
 
@@ -328,6 +361,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                       <span className="book">{l.bookmaker}</span>
                       <Edge leg={l} legs={a.legs} />
                       <PriceAge iso={l.lastUpdate} now={now} />
+                      <Watched leg={l} showBet365={scan.bet365.enabled} />
                     </span>
                   ))}
                 </span>
@@ -352,6 +386,7 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
             </span>
           ))}
         </p>
+        {scan.bet365.enabled && scan.selected.length > 0 && <p>{bet365Summary(scan)}</p>}
         <p>
           Back &amp; lay (blue) backs an outcome at a bookmaker and lays it on Betfair, for the same profit either way;
           liquidity is the money Betfair reports at that lay price. Middles (gold) are two bets on different lines of the same game: if the result lands between the lines, both win;

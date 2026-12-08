@@ -103,6 +103,7 @@ export function withOthers([best, ...rest]: Leg[]): Leg {
   if (rest.length === 0) return best;
   const others = rest.map((o) => ({
     bookmaker: o.bookmaker,
+    bookmakerKey: o.bookmakerKey,
     price: o.price,
     effectivePrice: o.effectivePrice,
     lastUpdate: o.lastUpdate,
@@ -170,6 +171,7 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
 export function legOptions(leg: Leg): OtherPrice[] {
   const best: OtherPrice = {
     bookmaker: leg.bookmaker,
+    bookmakerKey: leg.bookmakerKey,
     price: leg.price,
     effectivePrice: leg.effectivePrice,
     lastUpdate: leg.lastUpdate,
@@ -190,11 +192,22 @@ export function chooseLeg(leg: Leg, index: number): Leg {
   return {
     ...leg,
     bookmaker: o.bookmaker,
-    bookmakerKey: "",
+    bookmakerKey: o.bookmakerKey ?? "",
     price: o.price,
     effectivePrice: o.effectivePrice,
     lastUpdate: o.lastUpdate,
     link: o.link,
     linkKind: o.linkKind,
   };
+}
+
+/** Bookmakers whose price is always shown for each bet, even when it isn't the best. */
+export const WATCHED_BOOKS = [
+  { label: "Bet365", matches: (key: string) => key === "bet365" },
+  { label: "Betfair", matches: (key: string) => key.startsWith("betfair_ex") },
+];
+
+/** A watched bookmaker's price for a leg's outcome, or null if it doesn't offer it. */
+export function watchedPrice(leg: Leg, matches: (key: string) => boolean): OtherPrice | null {
+  return legOptions(leg).find((o) => o.bookmakerKey && matches(o.bookmakerKey)) ?? null;
 }
