@@ -1,5 +1,5 @@
 import { commissionFor } from "../config.ts";
-import type { ApiEvent, Arb, Leg, LinkKind, MarketKey } from "./types.ts";
+import type { ApiEvent, Arb, Leg, LinkKind, MarketKey, OtherPrice } from "./types.ts";
 
 const MARKETS: MarketKey[] = ["h2h", "spreads", "totals"];
 
@@ -164,4 +164,37 @@ export function findArbs(events: ApiEvent[], sportTitle: string, excludeBooks: R
   }
 
   return arbs.sort((a, b) => b.profitPct - a.profitPct);
+}
+
+/** Every bookmaker's price for a leg's outcome: the best first, then the others. */
+export function legOptions(leg: Leg): OtherPrice[] {
+  const best: OtherPrice = {
+    bookmaker: leg.bookmaker,
+    price: leg.price,
+    effectivePrice: leg.effectivePrice,
+    lastUpdate: leg.lastUpdate,
+    link: leg.link,
+    linkKind: leg.linkKind,
+  };
+  return [best, ...(leg.others ?? [])];
+}
+
+/**
+ * The leg with another bookmaker's price swapped in (0 = the best price).
+ * Always pass the original leg: its list of other prices is what the index refers to.
+ */
+export function chooseLeg(leg: Leg, index: number): Leg {
+  if (index <= 0) return leg;
+  const o = legOptions(leg)[index];
+  if (!o) return leg;
+  return {
+    ...leg,
+    bookmaker: o.bookmaker,
+    bookmakerKey: "",
+    price: o.price,
+    effectivePrice: o.effectivePrice,
+    lastUpdate: o.lastUpdate,
+    link: o.link,
+    linkKind: o.linkKind,
+  };
 }

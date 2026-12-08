@@ -186,3 +186,12 @@ table.others tr.best td { font-weight: 600; }
 .arbs > li.backlay .badge { background: var(--lay); }
 .arbs > li.backlay .detail { border-top-color: var(--lay-line); }
 .lay-hit { background: color-mix(in srgb, var(--lay) 10%, transparent); border-color: var(--lay-line); }
+
+.book-choice { display: inline-flex; align-items: center; gap: 4px; }
+.book-choice select {
+  font: inherit; font-size: 14px; padding: 3px 6px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 220px;
+}
+.choice-note { padding: 8px 12px; border-radius: 8px; background: var(--accent-bg); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: inherit; }
+.warn .link-btn { color: inherit; }

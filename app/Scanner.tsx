@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { breakEvenLongshot, equalProfit, type StakePlan } from "../lib/stakes";
 import type { Arb, Leg, LinkKind } from "../lib/types";
+import { chooseLeg, legOptions } from "../lib/arbs";
 import type { BookmakerOption, Scan, SportOption } from "../lib/odds";
 import type { Middle } from "../lib/middles";
 import { backLayPlan, type BackLay } from "../lib/backlay";
@@ -662,15 +663,40 @@ function BackLayDetail({ item, bankroll, setBankroll, step, setStep, now }: Omit
 }
 
 function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps) {
-  const prices = arb.legs.map((l) => l.effectivePrice);
+  // Which bookmaker to use for each outcome: 0 is the best price, then the others in order.
+  const [choice, setChoice] = useState<Record<string, number>>({});
+  const choose = (outcome: string, index: number) => setChoice((c) => ({ ...c, [outcome]: index }));
+  const changed = Object.values(choice).some((i) => i > 0);
+
+  const legs = arb.legs.map((l) => chooseLeg(l, choice[l.outcome] ?? 0));
+  const prices = legs.map((l) => l.effectivePrice);
+  const implied = prices.reduce((s, p) => s + 1 / p, 0);
+  const isArb = implied < 1;
   const valid = bankroll > 0;
   const even = valid ? equalProfit(prices, bankroll, step) : null;
   const longshot = valid ? breakEvenLongshot(prices, bankroll, step) : null;
-  const longLeg = arb.legs[prices.indexOf(Math.max(...prices))];
+  const longLeg = legs[prices.indexOf(Math.max(...prices))];
 
   return (
     <div className="detail">
       <StakeControls bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} />
+      {changed && (
+        <p className={isArb ? "choice-note" : "warn"}>
+          {isArb ? (
+            <>
+              With your bookmaker choices: <strong>{pct((1 / implied - 1) * 100)}</strong> profit (best prices:{" "}
+              {pct(arb.profitPct)}).
+            </>
+          ) : (
+            <>
+              With these bookmakers it's no longer an arb (market {pct(implied * 100)}): at least one result loses money.
+            </>
+          )}{" "}
+          <button className="link-btn" onClick={() => setChoice({})}>
+            Use the best prices
+          </button>
+        </p>
+      )}
       {even && longshot && (
         <div className="plans">
           <PlanTable
@@ -678,6 +704,9 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
             legs={arb.legs}
             plan={even}
             now={now}
+            chosen={choice}
+            onChoose={choose}
+            allowLoss={!isArb}
           />
           <PlanTable
             title={`Break even if ${longLeg.outcome} wins (the least likely result)`}
@@ -689,6 +718,9 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
             legs={arb.legs}
             plan={longshot}
             now={now}
+            chosen={choice}
+            onChoose={choose}
+            allowLoss={!isArb}
           />
         </div>
       )}
@@ -697,7 +729,7 @@ function Detail({ arb, bankroll, setBankroll, step, setStep, now }: DetailProps)
 }
 
 /** Every bookmaker's odds for one outcome, best first, with how far each is below the best. */
-function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
+function OtherOdds({ leg, now, chosenIndex = 0 }: { leg: Leg; now: number | null; chosenIndex?: number }) {
   const rows = [
     {
       bookmaker: leg.bookmaker,
@@ -721,11 +753,11 @@ function OtherOdds({ leg, now }: { leg: Leg; now: number | null }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((o) => (
-          <tr key={o.bookmaker} className={o.best ? "best" : ""}>
+        {rows.map((o, i) => (
+          <tr key={o.bookmaker} className={i === chosenIndex ? "best" : ""}>
             <td>
               <BookLink name={o.bookmaker} link={o.link} kind={o.linkKind} outcome={leg.outcome} />
-              {o.best && <span className="muted small"> · used in this arb</span>}
+              {i === chosenIndex && <span className="muted small"> · used in this arb</span>}
             </td>
             <td className="num">
               {o.price.toFixed(2)}
@@ -749,13 +781,17 @@ function PlanTable({
   plan,
   now,
   allowLoss = false,
+  chosen,
+  onChoose,
 }: {
   title: string;
   note?: string;
-  legs: Leg[];
-  plan: StakePlan;
+  legs: Leg[]; // the original legs, best prices
+  plan: StakePlan; // stakes for the chosen prices
   now: number | null;
   allowLoss?: boolean;
+  chosen?: Record<string, number>; // outcome -> index into legOptions
+  onChoose?: (outcome: string, index: number) => void;
 }) {
   const [shown, setShown] = useState<string[]>([]);
   const toggle = (outcome: string) =>
@@ -784,15 +820,37 @@ function PlanTable({
           </tr>
         </thead>
         <tbody>
-          {legs.map((l, i) => {
+          {legs.map((original, i) => {
             const r = plan.rows[i];
-            const isOpen = shown.includes(l.outcome);
+            const isOpen = shown.includes(original.outcome);
+            const idx = chosen?.[original.outcome] ?? 0;
+            const l = chooseLeg(original, idx);
+            const options = legOptions(original);
             return (
               <Fragment key={l.outcome}>
               <tr>
                 <td>{l.outcome}</td>
                 <td>
-                  <BookLink name={l.bookmaker} link={l.link} kind={l.linkKind} outcome={l.outcome} />
+                  {onChoose && options.length > 1 ? (
+                    <span className="book-choice">
+                      <select
+                        value={idx}
+                        onChange={(e) => onChoose(original.outcome, Number(e.target.value))}
+                        aria-label={`Bookmaker for ${original.outcome}`}
+                        title="Pick a different bookmaker for this bet"
+                      >
+                        {options.map((o, k) => (
+                          <option key={o.bookmaker} value={k}>
+                            {o.bookmaker} {o.price.toFixed(2)}
+                            {k === 0 ? " (best)" : ` (${((o.effectivePrice / original.effectivePrice - 1) * 100).toFixed(1)}%)`}
+                          </option>
+                        ))}
+                      </select>
+                      {l.link && l.linkKind && <BookLink name="" link={l.link} kind={l.linkKind} outcome={l.outcome} />}
+                    </span>
+                  ) : (
+                    <BookLink name={l.bookmaker} link={l.link} kind={l.linkKind} outcome={l.outcome} />
+                  )}
                 </td>
                 <td className="num">
                   {l.price.toFixed(2)}
@@ -804,7 +862,11 @@ function PlanTable({
                   )}
                 </td>
                 <td className="num">
-                  {l.others?.length ? (
+                  {idx > 0 ? (
+                    <span className="muted small" title={`The best price is ${original.bookmaker} ${original.price.toFixed(2)}`}>
+                      {((l.effectivePrice / original.effectivePrice - 1) * 100).toFixed(1)}% vs best
+                    </span>
+                  ) : l.others?.length ? (
                     <button
                       className="others-btn"
                       onClick={() => toggle(l.outcome)}
@@ -829,7 +891,7 @@ function PlanTable({
               {isOpen && l.others && (
                 <tr className="others-row">
                   <td colSpan={8}>
-                    <OtherOdds leg={l} now={now} />
+                    <OtherOdds leg={original} now={now} chosenIndex={idx} />
                   </td>
                 </tr>
               )}

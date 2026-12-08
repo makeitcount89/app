@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { findArbs } from "./arbs.ts";
+import { chooseLeg, findArbs, legOptions } from "./arbs.ts";
 import { breakEvenLongshot, equalProfit } from "./stakes.ts";
 import type { ApiEvent } from "./types.ts";
 
@@ -194,4 +194,21 @@ test("parses a real Odds API response", () => {
   const data: ApiEvent[] = JSON.parse(readFileSync(new URL("../data/sample-nba.json", import.meta.url), "utf8"));
   const arbs = findArbs(data, "NBA");
   for (const a of arbs) assert.ok(a.marketPct < 100);
+});
+
+test("choosing another bookmaker's price for a leg", () => {
+  const book = (key: string, home: number, away: number) => ({
+    key,
+    title: key.toUpperCase(),
+    markets: [{ key: "h2h", outcomes: [{ name: "Home", price: home }, { name: "Away", price: away }] }],
+  });
+  const [a] = findArbs([ev([book("a", 2.3, 1.7), book("b", 2.0, 1.8), book("c", 1.95, 1.85)])], "X");
+  const home = a.legs.find((l) => l.outcome === "Home")!;
+  assert.deepEqual(legOptions(home).map((o) => o.bookmaker), ["A", "B", "C"]);
+  const b = chooseLeg(home, 1);
+  assert.deepEqual([b.bookmaker, b.price], ["B", 2.0]);
+  assert.equal(chooseLeg(home, 0), home);
+  // Options always come from the original leg, so you can switch back to the best price.
+  assert.deepEqual(chooseLeg(home, 2).bookmaker, "C");
+  assert.equal(chooseLeg(home, 9), home); // out of range: keep the best
 });
