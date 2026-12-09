@@ -205,3 +205,37 @@ export function pickTournament(list: Tournament[], want: TournamentWanted): Tour
   const prefix = inCategory.filter((t) => norm(t.name).startsWith(name)).sort(byFixtures);
   return prefix[0] ?? null;
 }
+
+/**
+ * A one-line description of an odds response, for working out why no prices
+ * came through: its shape, the games in it, which bookmakers they had, and how
+ * many of the chosen bookmaker's market IDs were recognised.
+ */
+export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: string): string {
+  const shape = Array.isArray(raw)
+    ? `a list of ${raw.length}`
+    : raw && typeof raw === "object"
+      ? `an object with keys ${Object.keys(raw).slice(0, 8).join(", ") || "(none)"}`
+      : `${typeof raw}`;
+  const list = fixtureList(raw);
+  const books = new Map<string, number>();
+  const ids = new Set<string>();
+  let withBook = 0;
+  for (const fx of list) {
+    for (const k of Object.keys(fx.bookmakerOdds ?? {})) books.set(k, (books.get(k) ?? 0) + 1);
+    const bo = fx.bookmakerOdds?.[bookmaker];
+    if (bo) {
+      withBook++;
+      for (const id of Object.keys(bo.markets ?? {})) ids.add(id);
+    }
+  }
+  const known = [...ids].filter((id) => markets[id]);
+  const unknown = [...ids].filter((id) => !markets[id]).slice(0, 6);
+  const parts = [`response was ${shape}`, `${list.length} games found`];
+  parts.push(books.size ? `bookmakers in it: ${[...books].map(([k, n]) => `${k} (${n})`).slice(0, 8).join(", ")}` : "no bookmaker odds in it");
+  if (withBook) {
+    parts.push(`${bookmaker} on ${withBook} games with ${ids.size} market IDs, ${known.length} recognised`);
+    if (!known.length && unknown.length) parts.push(`e.g. ${unknown.join(", ")}`);
+  }
+  return parts.join("; ");
+}

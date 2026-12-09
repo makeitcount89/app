@@ -161,3 +161,13 @@ test("Bet365 and Betfair prices are found for each leg, best or not", async () =
   const jazz = arb.legs.find((l) => l.outcome === "Utah Jazz")!;
   assert.equal(watchedPrice(jazz, WATCHED_BOOKS[1].matches)?.price, 1.85);
 });
+
+test("the odds summary says what came back", async () => {
+  const { summarizeOdds } = await import("./oddspapi-parse.ts");
+  const map = compactMarkets(MARKETS, new Set([10, 11]), new Set([10]));
+  const s = summarizeOdds(ODDS, map, "bet365");
+  assert.match(s, /a list of 1; 1 games found; bookmakers in it: bet365 \(1\); bet365 on 1 games with 4 market IDs, 3 recognised/);
+  assert.match(summarizeOdds({ foo: 1 }, map, "bet365"), /an object with keys foo; 0 games found; no bookmaker odds in it/);
+  const noBet365 = [{ ...ODDS[0], bookmakerOdds: { pinnacle: ODDS[0].bookmakerOdds.bet365 } }];
+  assert.match(summarizeOdds(noBet365, map, "bet365"), /bookmakers in it: pinnacle \(1\)$/);
+});

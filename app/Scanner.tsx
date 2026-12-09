@@ -114,6 +114,15 @@ function bet365Summary(scan: Scan): string {
   if (b.oddsGames !== null) parts.push(`Bet365 odds for ${b.oddsGames} games, ${b.namedGames ?? 0} with team names.`);
   if (b.markets === 0) parts.push("No markets recognised, so no Bet365 prices can be read.");
   else if (b.oddsGames === 0) parts.push("OddsPapi returned no Bet365 odds for these leagues.");
+  if (b.planBookmakers) {
+    const has = b.planBookmakers.some((k) => k.toLowerCase().startsWith("bet365"));
+    parts.push(
+      b.planBookmakers.length
+        ? `Your plan's bookmakers: ${b.planBookmakers.slice(0, 12).join(", ")}${b.planBookmakers.length > 12 ? ` and ${b.planBookmakers.length - 12} more` : ""}${has ? "." : " (no Bet365)."}`
+        : "Your plan lists no bookmakers.",
+    );
+  }
+  for (const s of b.oddsSummary) parts.push(`Odds response: ${s}.`);
   if (b.errors.length) parts.push(`Errors: ${b.errors.length} (shown at the top).`);
   return parts.join(" ");
 }

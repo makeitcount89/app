@@ -17,6 +17,7 @@ import {
   fixtureNames,
   parseOdds,
   pickTournament,
+  summarizeOdds,
   withNames,
   type FixtureNames,
   type MarketMap,
@@ -187,10 +188,10 @@ const getFixtureNames = unstable_cache(
 );
 
 const getOdds = unstable_cache(
-  async (tournamentIds: string, markets: MarketMap): Promise<{ fetchedAt: string; fixtures: OddsFixture[] }> => ({
-    fetchedAt: new Date().toISOString(),
-    fixtures: parseOdds(must(await call<unknown>("odds-by-tournaments", { tournamentIds, bookmaker: BOOKMAKER })), markets, BOOKMAKER),
-  }),
+  async (tournamentIds: string, markets: MarketMap): Promise<{ fetchedAt: string; fixtures: OddsFixture[]; summary: string }> => {
+    const raw = must(await call<unknown>("odds-by-tournaments", { tournamentIds, bookmaker: BOOKMAKER }));
+    return { fetchedAt: new Date().toISOString(), fixtures: parseOdds(raw, markets, BOOKMAKER), summary: summarizeOdds(raw, markets, BOOKMAKER) };
+  },
   ["oddspapi-odds"],
   { revalidate: ODDSPAPI_CACHE_MINUTES * 60, tags: [ODDSPAPI_TAG] },
 );
@@ -204,18 +205,21 @@ const getAccount = unstable_cache(
 );
 
 /** Requests left this month, from the free /v4/account. Null if unknown. */
-async function requestsLeft(): Promise<{ left: number | null; limit: number | null }> {
+async function requestsLeft(): Promise<{ left: number | null; limit: number | null; bookmakers: string[] | null }> {
+  const none = { left: null, limit: null, bookmakers: null };
   try {
     const r = await attempt(() => getAccount());
-    if (!r.ok) return { left: null, limit: null };
+    if (!r.ok) return none;
     const a = r.data as { subscriptions?: unknown; current_subscription_id?: unknown };
     const subs: Record<string, unknown>[] = Array.isArray(a?.subscriptions) ? a.subscriptions : [];
     const sub = subs.find((s) => s.subscription_id === a.current_subscription_id) ?? subs.find((s) => s.is_active) ?? subs[0];
+    const books = sub?.bookmakers;
+    const bookmakers = books && typeof books === "object" ? Object.keys(books) : null;
     const limit = Number(sub?.request_limit), used = Number(sub?.request_count);
-    if (!Number.isFinite(limit) || !Number.isFinite(used)) return { left: null, limit: null };
-    return { left: Math.max(0, limit - used), limit };
+    if (!Number.isFinite(limit) || !Number.isFinite(used)) return { ...none, bookmakers };
+    return { left: Math.max(0, limit - used), limit, bookmakers };
   } catch {
-    return { left: null, limit: null };
+    return none;
   }
 }
 
@@ -231,6 +235,8 @@ export interface Bet365Status {
   markets: number | null;
   oddsGames: number | null;
   namedGames: number | null;
+  planBookmakers: string[] | null; // bookmakers your OddsPapi plan includes, from /v4/account
+  oddsSummary: string[]; // what each odds response contained
 }
 
 /**
@@ -252,12 +258,15 @@ export async function addBet365(
     markets: null,
     oddsGames: null,
     namedGames: null,
+    planBookmakers: null,
+    oddsSummary: [],
   };
   if (!status.enabled) return { results: unchanged, status };
 
   const quota = await requestsLeft();
   status.requestsLeft = quota.left;
   status.requestLimit = quota.limit;
+  status.planBookmakers = quota.bookmakers;
   const wanted = scanned.filter((s) => s.sport.oddspapi && s.events.length > 0);
   if (!wanted.length) return { results: unchanged, status };
   if (quota.left !== null && quota.left < ODDSPAPI_RESERVE) {
@@ -310,6 +319,7 @@ export async function addBet365(
       continue;
     }
     fixtures.push(...r.data.fixtures);
+    status.oddsSummary.push(r.data.summary);
     if (!status.fetchedAt || r.data.fetchedAt < status.fetchedAt) status.fetchedAt = r.data.fetchedAt;
   }
 
