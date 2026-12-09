@@ -108,7 +108,11 @@ function BookLink({ name, link, kind, outcome }: { name: string; link?: string; 
 function bet365Summary(scan: Scan): string {
   const b = scan.bet365;
   const parts: string[] = ["Bet365 (OddsPapi):"];
-  if (b.leagues.length) parts.push(`leagues ${b.leagues.map((l) => `${l.title} #${l.tournamentId}`).join(", ")};`);
+  if (b.leagues.length) {
+    const label = (l: Scan["bet365"]["leagues"][number]) =>
+      `${l.title} #${l.tournamentId}${l.name ? ` "${l.name}"${l.category ? ` (${l.category})` : ""}` : ""}${l.games !== null ? `: ${l.games} games` : ""}`;
+    parts.push(`leagues ${b.leagues.map(label).join(", ")};`);
+  }
   else if (!b.errors.length) parts.push("no leagues looked up yet;");
   if (b.markets !== null) parts.push(`${b.markets} market types recognised;`);
   if (b.oddsGames !== null) parts.push(`Bet365 odds for ${b.oddsGames} games, ${b.namedGames ?? 0} with team names.`);
@@ -123,6 +127,9 @@ function bet365Summary(scan: Scan): string {
     );
   }
   for (const s of b.oddsSummary) parts.push(`Odds response: ${s}.`);
+  for (const l of b.leagues) {
+    if (l.games === 0 && l.alternatives.length) parts.push(`Other OddsPapi leagues like ${l.title}: ${l.alternatives.join(", ")}.`);
+  }
   if (b.errors.length) parts.push(`Errors: ${b.errors.length} (shown at the top).`);
   return parts.join(" ");
 }

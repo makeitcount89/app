@@ -241,7 +241,10 @@ export interface Bet365Status {
   errors: string[];
   // How far it got, for the footer: which leagues were found, how many market
   // IDs were recognised, how many games had Bet365 odds, and how many had names.
-  leagues: { title: string; tournamentId: number }[];
+  // name/category: the OddsPapi league picked (empty when set in config.ts).
+  // games: games OddsPapi sent for it. alternatives: other leagues with a
+  // similar name, listed when this one sent no games.
+  leagues: { title: string; tournamentId: number; name: string; category: string; games: number | null; alternatives: string[] }[];
   markets: number | null;
   oddsGames: number | null;
   namedGames: number | null;
@@ -294,6 +297,7 @@ export async function addBet365(
     else sportIdOf.set(sport, id);
   }
   const tournamentOf = new Map<SportConfig, number>();
+  const picked = new Map<SportConfig, { name: string; category: string; alternatives: string[] }>();
   for (const [sport, sportId] of sportIdOf) {
     const want = sport.oddspapi!;
     if (want.tournamentId) {
@@ -306,10 +310,26 @@ export async function addBet365(
       continue;
     }
     const t = pickTournament(list.data, want);
-    if (t) tournamentOf.set(sport, t.id);
+    if (t) {
+      tournamentOf.set(sport, t.id);
+      const w = norm(want.tournament);
+      const alternatives = list.data
+        .filter((x) => x.id !== t.id && norm(x.name).includes(w))
+        .sort((a, b) => b.fixtures - a.fixtures)
+        .slice(0, 8)
+        .map((x) => `#${x.id} ${x.name} (${x.category}, ${x.fixtures} upcoming)`);
+      picked.set(sport, { name: `${t.name}`, category: t.category, alternatives });
+    }
     else status.errors.push(`OddsPapi: couldn't find ${sport.title} ("${want.tournament}"). Set its tournamentId in config.ts.`);
   }
-  status.leagues = [...tournamentOf].map(([sport, tournamentId]) => ({ title: sport.title, tournamentId }));
+  status.leagues = [...tournamentOf].map(([sport, tournamentId]) => ({
+    title: sport.title,
+    tournamentId,
+    name: picked.get(sport)?.name ?? "",
+    category: picked.get(sport)?.category ?? "",
+    games: null,
+    alternatives: picked.get(sport)?.alternatives ?? [],
+  }));
   if (!tournamentOf.size) return { results: unchanged, status };
 
   // Market IDs for every sport in config, so one cached copy serves any selection.
@@ -351,6 +371,7 @@ export async function addBet365(
 
   const ext: ExtFixture[] = withNames(fixtures, names, status.fetchedAt ?? new Date().toISOString());
   status.oddsGames = fixtures.length;
+  for (const l of status.leagues) l.games = fixtures.filter((f) => f.tournamentId === l.tournamentId).length;
   status.namedGames = ext.length;
   const results = scanned.map((s) => {
     const tid = tournamentOf.get(s.sport);
