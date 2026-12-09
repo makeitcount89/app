@@ -15,6 +15,7 @@ import { mergeBet365, type ExtFixture } from "./bet365";
 import {
   compactMarkets,
   fixtureNames,
+  marketCatalog,
   parseOdds,
   pickTournament,
   summarizeOdds,
@@ -158,8 +159,10 @@ function sportIdFor(list: { id: number; name: string }[], wanted: string): numbe
 }
 
 const getMarkets = unstable_cache(
-  async (sportIds: number[], threeWay: number[]): Promise<MarketMap> =>
-    compactMarkets(must(await call<unknown>("markets", {})), new Set(sportIds), new Set(threeWay)),
+  async (sportIds: number[], threeWay: number[]): Promise<{ map: MarketMap; catalog: Record<string, string> }> => {
+    const raw = must(await call<unknown>("markets", {}));
+    return { map: compactMarkets(raw, new Set(sportIds), new Set(threeWay)), catalog: marketCatalog(raw, new Set(sportIds)) };
+  },
   ["oddspapi-markets"],
   { revalidate: 30 * DAY, tags: [ODDSPAPI_TAG] },
 );
@@ -188,9 +191,16 @@ const getFixtureNames = unstable_cache(
 );
 
 const getOdds = unstable_cache(
-  async (tournamentIds: string, markets: MarketMap): Promise<{ fetchedAt: string; fixtures: OddsFixture[]; summary: string }> => {
+  async (
+    tournamentIds: string,
+    markets: { map: MarketMap; catalog: Record<string, string> },
+  ): Promise<{ fetchedAt: string; fixtures: OddsFixture[]; summary: string }> => {
     const raw = must(await call<unknown>("odds-by-tournaments", { tournamentIds, bookmaker: BOOKMAKER }));
-    return { fetchedAt: new Date().toISOString(), fixtures: parseOdds(raw, markets, BOOKMAKER), summary: summarizeOdds(raw, markets, BOOKMAKER) };
+    return {
+      fetchedAt: new Date().toISOString(),
+      fixtures: parseOdds(raw, markets.map, BOOKMAKER),
+      summary: summarizeOdds(raw, markets.map, BOOKMAKER, markets.catalog),
+    };
   },
   ["oddspapi-odds"],
   { revalidate: ODDSPAPI_CACHE_MINUTES * 60, tags: [ODDSPAPI_TAG] },
@@ -307,7 +317,7 @@ export async function addBet365(
   const soccer = sports.data.filter((s) => s.name.split("|").some((n) => norm(n) === "soccer")).map((s) => s.id);
   const markets = await attempt(() => getMarkets(ids.sort((a, b) => a - b), soccer.filter((id) => ids.includes(id)).sort((a, b) => a - b)));
   if (!markets.ok) return { results: unchanged, status: { ...status, errors: [...status.errors, markets.error] } };
-  status.markets = Object.keys(markets.data).length;
+  status.markets = Object.keys(markets.data.map).length;
 
   // Bet365 odds, up to 5 leagues per request.
   const tids = [...new Set(tournamentOf.values())].sort((a, b) => a - b);

@@ -166,8 +166,27 @@ test("the odds summary says what came back", async () => {
   const { summarizeOdds } = await import("./oddspapi-parse.ts");
   const map = compactMarkets(MARKETS, new Set([10, 11]), new Set([10]));
   const s = summarizeOdds(ODDS, map, "bet365");
-  assert.match(s, /a list of 1; 1 games found; bookmakers in it: bet365 \(1\); bet365 on 1 games with 4 market IDs, 3 recognised/);
+  assert.match(s, /a list of 1; 1 games found; by league: #132 1; bookmakers in it: bet365 \(1\); bet365 on 1 games with 4 market IDs, 3 recognised/);
   assert.match(summarizeOdds({ foo: 1 }, map, "bet365"), /an object with keys foo; 0 games found; no bookmaker odds in it/);
   const noBet365 = [{ ...ODDS[0], bookmakerOdds: { pinnacle: ODDS[0].bookmakerOdds.bet365 } }];
   assert.match(summarizeOdds(noBet365, map, "bet365"), /bookmakers in it: pinnacle \(1\)$/);
+});
+
+test("full-game markets with other period labels count, and duplicates keep the plain one", async () => {
+  const { isFullGame } = await import("./oddspapi-parse.ts");
+  assert.ok(isFullGame("fulltime") && isFullGame("fulltime incl. overtime") && isFullGame("ot") && isFullGame(undefined));
+  assert.ok(!isFullGame("1sthalf") && !isFullGame("regulation") && !isFullGame("2nd quarter") && !isFullGame("p1"));
+  const hockey = [
+    { marketId: 151, marketName: "Moneyline", sportId: 15, period: "fulltime_ot", marketType: "moneyline", outcomes: [{ outcomeId: 151, outcomeName: "1" }, { outcomeId: 152, outcomeName: "2" }] },
+    { marketId: 150, marketName: "Moneyline", sportId: 15, period: "fulltime", marketType: "moneyline", outcomes: [{ outcomeId: 1501, outcomeName: "1" }, { outcomeId: 1502, outcomeName: "2" }] },
+  ];
+  const map = compactMarkets(hockey, new Set([15]), new Set());
+  assert.equal(Object.keys(map).length, 2);
+  const odds = [{ fixtureId: "h", startTime: T, bookmakerOdds: { bet365: { markets: {
+    "151": { outcomes: { "151": player(2.1), "152": player(1.8) } },
+    "150": { outcomes: { "1501": player(2.0), "1502": player(1.85) } },
+  } } } }];
+  const [f] = parseOdds(odds, map, "bet365");
+  // One head to head only: the plain full-time one.
+  assert.deepEqual(f.markets[0].outcomes, [{ side: "home", price: 2.0 }, { side: "away", price: 1.85 }]);
 });

@@ -8,6 +8,7 @@ export interface MarketInfo {
   key: MarketKey;
   handicap: number;
   sides: Record<string, Side>;
+  rank?: number; // 0 = labelled plain full time; 1 = another full-game label (e.g. including overtime)
 }
 export type MarketMap = Record<string, MarketInfo>;
 
@@ -15,6 +16,17 @@ const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g,
 
 // Markets whose names say they're not the main full-game market.
 const NOT_MAIN = /\b(team|player|corners?|cards?|bookings?|half|1st|2nd|quarter|period|innings?|sets?|minutes?|race|exact)\b/i;
+
+/**
+ * Whole-game periods only. OddsPapi labels soccer's "fulltime"; other sports
+ * may use other labels (such as ones including overtime), so anything that
+ * isn't a half, quarter, period, set, innings or regulation time counts.
+ */
+export function isFullGame(period: unknown): boolean {
+  if (period === undefined || period === null) return true;
+  const n = norm(period);
+  return !/half|quarter|period|inning|set|regulation|regular|first|second|third|fourth|1st|2nd|3rd|4th|^q\d|^p\d|^h\d/.test(n);
+}
 
 interface RawMarket {
   marketId: number | string;
@@ -38,7 +50,7 @@ export function compactMarkets(raw: unknown, sportIds: Set<number>, threeWaySpor
   for (const m of raw as RawMarket[]) {
     const sport = Number(m.sportId);
     if (!sportIds.has(sport) || m.playerProp) continue;
-    if (m.period !== undefined && norm(m.period) !== "fulltime") continue;
+    if (!isFullGame(m.period)) continue;
     if (NOT_MAIN.test(m.marketName ?? "")) continue;
     const type = norm(m.marketType);
     const outs = m.outcomes ?? [];
@@ -70,7 +82,8 @@ export function compactMarkets(raw: unknown, sportIds: Set<number>, threeWaySpor
     if (!key || Object.keys(sides).length < 2) continue;
     const handicap = Number(m.handicap ?? 0);
     if (key !== "h2h" && !Number.isFinite(handicap)) continue;
-    out[String(m.marketId)] = { key, handicap, sides };
+    const plain = m.period === undefined || norm(m.period) === "fulltime" || norm(m.period) === "";
+    out[String(m.marketId)] = plain ? { key, handicap, sides } : { key, handicap, sides, rank: 1 };
   }
   return out;
 }
@@ -128,9 +141,17 @@ export function parseOdds(raw: unknown, markets: MarketMap, bookmaker: string): 
     const bo = fx.bookmakerOdds?.[bookmaker];
     if (!fx.fixtureId || !fx.startTime || !bo || bo.suspended || bo.bookmakerIsActive === false) continue;
     const byKey = new Map<MarketKey, ExtMarket>();
-    for (const [marketId, m] of Object.entries(bo.markets ?? {})) {
+    // Plain full-time markets first, so if a game has the same market under
+    // two labels, the plain one is kept.
+    const seen = new Set<string>();
+    const entries = Object.entries(bo.markets ?? {})
+      .filter(([id]) => markets[id])
+      .sort(([a], [b]) => (markets[a].rank ?? 0) - (markets[b].rank ?? 0) || Number(a) - Number(b));
+    const h2hFrom = new Set<string>(); // head to head comes from one market only
+    for (const [marketId, m] of entries) {
       const info = markets[marketId];
       if (!info || m.marketActive === false) continue;
+      if (info.key === "h2h" && h2hFrom.size && !h2hFrom.has(marketId)) continue;
       for (const [outcomeId, o] of Object.entries(m.outcomes ?? {})) {
         const side = info.sides[outcomeId];
         const players = o.players ?? {};
@@ -140,6 +161,10 @@ export function parseOdds(raw: unknown, markets: MarketMap, bookmaker: string): 
         if (!Number.isFinite(price) || price <= 1) continue;
         const point =
           info.key === "totals" ? info.handicap : info.key === "spreads" ? (side === "home" ? info.handicap : -info.handicap || 0) : undefined;
+        const dup = `${info.key}|${side}|${point ?? ""}`;
+        if (seen.has(dup)) continue;
+        seen.add(dup);
+        if (info.key === "h2h") h2hFrom.add(marketId);
         let mk = byKey.get(info.key);
         if (!mk) byKey.set(info.key, (mk = { key: info.key, outcomes: [] }));
         mk.outcomes.push(point === undefined ? { side, price } : { side, price, point });
@@ -206,12 +231,23 @@ export function pickTournament(list: Tournament[], want: TournamentWanted): Tour
   return prefix[0] ?? null;
 }
 
+/** Market ID → "name (type, period)" for the given sports, to describe IDs that weren't recognised. */
+export function marketCatalog(raw: unknown, sportIds: Set<number>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!Array.isArray(raw)) return out;
+  for (const m of raw as RawMarket[]) {
+    if (!sportIds.has(Number(m.sportId)) || m.playerProp) continue;
+    out[String(m.marketId)] = `${m.marketName ?? "?"} (${m.marketType ?? "?"}, ${m.period ?? "no period"}${m.handicap ? `, ${m.handicap}` : ""})`;
+  }
+  return out;
+}
+
 /**
  * A one-line description of an odds response, for working out why no prices
  * came through: its shape, the games in it, which bookmakers they had, and how
  * many of the chosen bookmaker's market IDs were recognised.
  */
-export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: string): string {
+export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: string, catalog: Record<string, string> = {}): string {
   const shape = Array.isArray(raw)
     ? `a list of ${raw.length}`
     : raw && typeof raw === "object"
@@ -219,9 +255,12 @@ export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: strin
       : `${typeof raw}`;
   const list = fixtureList(raw);
   const books = new Map<string, number>();
+  const leagues = new Map<string, number>();
   const ids = new Set<string>();
   let withBook = 0;
   for (const fx of list) {
+    const t = String(fx.tournamentId ?? "?");
+    leagues.set(t, (leagues.get(t) ?? 0) + 1);
     for (const k of Object.keys(fx.bookmakerOdds ?? {})) books.set(k, (books.get(k) ?? 0) + 1);
     const bo = fx.bookmakerOdds?.[bookmaker];
     if (bo) {
@@ -232,10 +271,11 @@ export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: strin
   const known = [...ids].filter((id) => markets[id]);
   const unknown = [...ids].filter((id) => !markets[id]).slice(0, 6);
   const parts = [`response was ${shape}`, `${list.length} games found`];
+  if (leagues.size) parts.push(`by league: ${[...leagues].map(([t, n]) => `#${t} ${n}`).join(", ")}`);
   parts.push(books.size ? `bookmakers in it: ${[...books].map(([k, n]) => `${k} (${n})`).slice(0, 8).join(", ")}` : "no bookmaker odds in it");
   if (withBook) {
     parts.push(`${bookmaker} on ${withBook} games with ${ids.size} market IDs, ${known.length} recognised`);
-    if (!known.length && unknown.length) parts.push(`e.g. ${unknown.join(", ")}`);
+    if (!known.length && unknown.length) parts.push(`e.g. ${unknown.map((id) => (catalog[id] ? `${id} = ${catalog[id]}` : `${id} (not in market list)`)).join(", ")}`);
   }
   return parts.join("; ");
 }
