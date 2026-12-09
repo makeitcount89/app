@@ -8,6 +8,7 @@ export type Side = "home" | "away" | "draw" | "over" | "under";
 export interface ExtOutcome {
   side: Side; // home/away are the source's own home/away teams
   price: number;
+  link?: string | null; // bet slip link for this price, when the source has one
   point?: number; // this outcome's own line (spreads) or the total (totals)
 }
 
@@ -28,6 +29,31 @@ export interface ExtFixture {
 }
 
 export const BET365_KEY = "bet365";
+const BET365_AU = "https://www.bet365.com.au";
+
+/**
+ * A Bet365 link that opens on the Australian site. Full links to any bet365
+ * domain get the .com.au host (the page path and #/... route are kept);
+ * links given as a path or #/... route are completed with it. Anything else
+ * is dropped.
+ */
+export function bet365Link(u: unknown): string | null {
+  if (typeof u !== "string" || !u.trim()) return null;
+  const s = u.trim();
+  try {
+    if (s.startsWith("#")) return `${BET365_AU}/${s}`;
+    if (s.startsWith("/")) return new URL(s, BET365_AU).href;
+    const url = new URL(s);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (/(^|\.)bet365\.[a-z.]+$/.test(url.hostname)) {
+      url.protocol = "https:";
+      url.host = "www.bet365.com.au";
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 export const BET365_TITLE = "Bet365";
 
 // Words that don't tell two teams apart.
@@ -99,7 +125,7 @@ export function toBookmaker(m: Match): ApiBookmaker | null {
   const { home_team: home, away_team: away } = m.event;
   const teamFor = { home: m.swapped ? away : home, away: m.swapped ? home : away };
   const fx = m.fixture;
-  const link = typeof fx.link === "string" && /^https?:\/\//.test(fx.link) ? fx.link : null;
+  const link = bet365Link(fx.link);
   const markets: ApiMarket[] = [];
   for (const mk of fx.markets) {
     const outcomes = mk.outcomes
@@ -107,7 +133,9 @@ export function toBookmaker(m: Match): ApiBookmaker | null {
       .filter((o) => mk.key === "h2h" || Number.isFinite(o.point))
       .map((o) => {
         const name = o.side === "home" || o.side === "away" ? teamFor[o.side] : o.side === "draw" ? "Draw" : o.side === "over" ? "Over" : "Under";
-        return mk.key === "h2h" ? { name, price: o.price } : { name, price: o.price, point: o.point };
+        const slip = bet365Link(o.link);
+        const base = mk.key === "h2h" ? { name, price: o.price } : { name, price: o.price, point: o.point };
+        return slip ? { ...base, link: slip } : base;
       });
     if (!outcomes.length) continue;
     const existing = markets.find((x) => x.key === mk.key);

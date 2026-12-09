@@ -1,6 +1,6 @@
 // Turns OddsPapi v4 responses into the small shapes the scanner keeps. No
 // server-only code here, so it can be tested directly.
-import type { ExtFixture, ExtMarket, Side } from "./bet365";
+import type { ExtFixture, ExtMarket, ExtOutcome, Side } from "./bet365";
 import type { MarketKey } from "./types";
 
 /** What a market ID means: our market, its line, and which side each outcome ID is. */
@@ -91,6 +91,7 @@ export function compactMarkets(raw: unknown, sportIds: Set<number>, threeWaySpor
 interface RawPlayer {
   active?: boolean;
   price?: number | string;
+  betslip?: string | null;
 }
 interface RawBookmakerOdds {
   bookmakerIsActive?: boolean;
@@ -167,7 +168,9 @@ export function parseOdds(raw: unknown, markets: MarketMap, bookmaker: string): 
         if (info.key === "h2h") h2hFrom.add(marketId);
         let mk = byKey.get(info.key);
         if (!mk) byKey.set(info.key, (mk = { key: info.key, outcomes: [] }));
-        mk.outcomes.push(point === undefined ? { side, price } : { side, price, point });
+        const out: ExtOutcome = point === undefined ? { side, price } : { side, price, point };
+        if (typeof p.betslip === "string" && p.betslip) out.link = p.betslip;
+        mk.outcomes.push(out);
       }
     }
     if (!byKey.size) continue;
@@ -258,6 +261,8 @@ export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: strin
   const leagues = new Map<string, number>();
   const ids = new Set<string>();
   let withBook = 0;
+  let sampleLink = "";
+  let sampleSlip = "";
   for (const fx of list) {
     const t = String(fx.tournamentId ?? "?");
     leagues.set(t, (leagues.get(t) ?? 0) + 1);
@@ -265,6 +270,17 @@ export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: strin
     const bo = fx.bookmakerOdds?.[bookmaker];
     if (bo) {
       withBook++;
+      if (!sampleLink && bo.fixturePath) sampleLink = String(bo.fixturePath);
+      if (!sampleSlip) {
+        for (const m of Object.values(bo.markets ?? {})) {
+          for (const o of Object.values(m.outcomes ?? {})) {
+            const slip = Object.values(o.players ?? {}).find((p) => p.betslip)?.betslip;
+            if (slip) sampleSlip = String(slip);
+            if (sampleSlip) break;
+          }
+          if (sampleSlip) break;
+        }
+      }
       for (const id of Object.keys(bo.markets ?? {})) ids.add(id);
     }
   }
@@ -275,6 +291,7 @@ export function summarizeOdds(raw: unknown, markets: MarketMap, bookmaker: strin
   parts.push(books.size ? `bookmakers in it: ${[...books].map(([k, n]) => `${k} (${n})`).slice(0, 8).join(", ")}` : "no bookmaker odds in it");
   if (withBook) {
     parts.push(`${bookmaker} on ${withBook} games with ${ids.size} market IDs, ${known.length} recognised`);
+    parts.push(`game link e.g. ${sampleLink || "none"}`, `bet slip e.g. ${sampleSlip || "none"}`);
     if (!known.length && unknown.length) parts.push(`e.g. ${unknown.map((id) => (catalog[id] ? `${id} = ${catalog[id]}` : `${id} (not in market list)`)).join(", ")}`);
   }
   return parts.join("; ");

@@ -110,7 +110,7 @@ test("Bet365 merges into the right teams when listed the other way round, and ca
   const { events, matched } = mergeBet365([ev("b", "Phoenix Suns", "Utah Jazz", T, [sportsbet])], ext);
   assert.equal(matched, 1);
   const b365 = events[0].bookmakers.find((b) => b.key === "bet365")!;
-  assert.equal(b365.link, "https://www.bet365.com/#/AC/B18/C1/");
+  assert.equal(b365.link, "https://www.bet365.com.au/#/AC/B18/C1/"); // sent to the Australian site
   // OddsPapi's home (Jazz) price goes to the Jazz.
   assert.deepEqual(b365.markets.find((m) => m.key === "h2h")!.outcomes, [{ name: "Utah Jazz", price: 1.95 }, { name: "Phoenix Suns", price: 2.3 }]);
   // Jazz -4.5 at OddsPapi = Jazz -4.5 here, whichever way round the teams are listed.
@@ -190,3 +190,32 @@ test("full-game markets with other period labels count, and duplicates keep the 
   // One head to head only: the plain full-time one.
   assert.deepEqual(f.markets[0].outcomes, [{ side: "home", price: 2.0 }, { side: "away", price: 1.85 }]);
 });
+
+test("Bet365 links open on bet365.com.au, and bet slip links reach each price", async () => {
+  const { bet365Link } = await import("./bet365.ts");
+  assert.equal(bet365Link("https://www.bet365.com/#/AC/B18/C20604387/D48/E1453/F10/"), "https://www.bet365.com.au/#/AC/B18/C20604387/D48/E1453/F10/");
+  assert.equal(bet365Link("http://bet365.es/dl/sportsbookredirect?bs=123-456~2.1"), "https://www.bet365.com.au/dl/sportsbookredirect?bs=123-456~2.1");
+  assert.equal(bet365Link("#/AC/B18/"), "https://www.bet365.com.au/#/AC/B18/");
+  assert.equal(bet365Link("/dl/sportsbookredirect?bs=1"), "https://www.bet365.com.au/dl/sportsbookredirect?bs=1");
+  assert.equal(bet365Link("javascript:alert(1)"), null);
+  assert.equal(bet365Link("12345678"), null); // a bare ID isn't a link
+  assert.equal(bet365Link(null), null);
+
+  const map = compactMarkets(MARKETS, new Set([10, 11]), new Set([10]));
+  const withSlip = structuredClone(ODDS);
+  (withSlip[0].bookmakerOdds.bet365.markets["111"].outcomes["112"].players["0"] as Record<string, unknown>).betslip =
+    "https://www.bet365.com/dl/sportsbookredirect?bs=999~2.30";
+  const ext = withNames(parseOdds(withSlip, map, "bet365"), { id1: { home: "Utah Jazz", away: "Phoenix Suns" } }, T);
+  const sportsbet = { key: "sportsbet", title: "SportsBet", markets: [{ key: "h2h", outcomes: [{ name: "Phoenix Suns", price: 1.8 }, { name: "Utah Jazz", price: 2.0 }] }] };
+  const { events } = mergeBet365([ev("b", "Phoenix Suns", "Utah Jazz", T, [sportsbet])], ext);
+  const arb = findArbs(events, "NBA", new Set()).find((a) => a.market === "h2h")!;
+  const suns = arb.legs.find((l) => l.bookmaker === "Bet365")!;
+  assert.equal(suns.link, "https://www.bet365.com.au/dl/sportsbookredirect?bs=999~2.30");
+  assert.equal(suns.linkKind, "betslip");
+  assert.match(summarizeOddsFor(withSlip, map), /game link e\.g\. https:\/\/www\.bet365\.com\/#\/AC\/B18\/C1\/; bet slip e\.g\. https:\/\/www\.bet365\.com\/dl/);
+});
+
+import { summarizeOdds as summarizeOddsFor_ } from "./oddspapi-parse.ts";
+function summarizeOddsFor(raw: unknown, map: ReturnType<typeof compactMarkets>) {
+  return summarizeOddsFor_(raw, map, "bet365");
+}
