@@ -8,7 +8,12 @@ export interface MarketInfo {
   key: MarketKey;
   handicap: number;
   sides: Record<string, Side>;
-  rank?: number; // 0 = labelled plain full time; 1 = another full-game label (e.g. including overtime)
+  // Preference when a game has the same market under two period labels: lower
+  // wins. Sports with overtime prefer labels that say they include it; soccer
+  // prefers plain full time (90 minutes).
+  rank?: number;
+  sport?: number;
+  period?: string;
 }
 export type MarketMap = Record<string, MarketInfo>;
 
@@ -26,6 +31,22 @@ export function isFullGame(period: unknown): boolean {
   if (period === undefined || period === null) return true;
   const n = norm(period);
   return !/half|quarter|period|inning|set|regulation|regular|first|second|third|fourth|1st|2nd|3rd|4th|^q\d|^p\d|^h\d/.test(n);
+}
+
+/** True when a period label says it includes overtime or extra time. */
+export const includesOvertime = (period: unknown) => /ot|overtime|extratime|incl|includ/.test(norm(period));
+
+/**
+ * Which of two labels for the same market to keep (lower wins). With overtime
+ * (basketball, American football, ice hockey…): labelled as including it,
+ * then plain full time, then anything else. Without (soccer): plain full time
+ * first.
+ */
+export function periodRank(period: unknown, hasOvertime: boolean): number {
+  const n = norm(period);
+  const plain = n === "" || n === "fulltime";
+  if (hasOvertime) return includesOvertime(period) ? 0 : plain ? 1 : 2;
+  return plain ? 0 : 1;
 }
 
 interface RawMarket {
@@ -82,8 +103,8 @@ export function compactMarkets(raw: unknown, sportIds: Set<number>, threeWaySpor
     if (!key || Object.keys(sides).length < 2) continue;
     const handicap = Number(m.handicap ?? 0);
     if (key !== "h2h" && !Number.isFinite(handicap)) continue;
-    const plain = m.period === undefined || norm(m.period) === "fulltime" || norm(m.period) === "";
-    out[String(m.marketId)] = plain ? { key, handicap, sides } : { key, handicap, sides, rank: 1 };
+    const rank = periodRank(m.period, !threeWaySports.has(sport));
+    out[String(m.marketId)] = { key, handicap, sides, rank, sport, period: m.period === undefined ? undefined : String(m.period) };
   }
   return out;
 }

@@ -47,7 +47,7 @@ test("only full-game head to head, line and total markets are kept", () => {
   assert.deepEqual(Object.keys(map).sort(), ["101", "111", "11356", "116"]);
   assert.equal(map["111"].key, "h2h");
   assert.deepEqual(map["101"].sides, { "101": "home", "102": "draw", "103": "away" });
-  assert.deepEqual(map["11356"], { key: "spreads", handicap: -4.5, sides: { "11356": "home", "11357": "away" } });
+  assert.deepEqual(map["11356"], { key: "spreads", handicap: -4.5, sides: { "11356": "home", "11357": "away" }, rank: 1, sport: 11, period: "fulltime" });
 });
 
 const player = (price: number) => ({ players: { "0": { active: true, price, bookmakerOutcomeId: "x" } } });
@@ -172,7 +172,7 @@ test("the odds summary says what came back", async () => {
   assert.match(summarizeOdds(noBet365, map, "bet365"), /bookmakers in it: pinnacle \(1\)$/);
 });
 
-test("full-game markets with other period labels count, and duplicates keep the plain one", async () => {
+test("full-game markets with other period labels count; with overtime, the label that includes it wins", async () => {
   const { isFullGame } = await import("./oddspapi-parse.ts");
   assert.ok(isFullGame("fulltime") && isFullGame("fulltime incl. overtime") && isFullGame("ot") && isFullGame(undefined));
   assert.ok(!isFullGame("1sthalf") && !isFullGame("regulation") && !isFullGame("2nd quarter") && !isFullGame("p1"));
@@ -187,8 +187,12 @@ test("full-game markets with other period labels count, and duplicates keep the 
     "150": { outcomes: { "1501": player(2.0), "1502": player(1.85) } },
   } } } }];
   const [f] = parseOdds(odds, map, "bet365");
-  // One head to head only: the plain full-time one.
-  assert.deepEqual(f.markets[0].outcomes, [{ side: "home", price: 2.0 }, { side: "away", price: 1.85 }]);
+  // One head to head only: ice hockey has overtime, so the one that includes it.
+  assert.deepEqual(f.markets[0].outcomes, [{ side: "home", price: 2.1 }, { side: "away", price: 1.8 }]);
+  // Soccer (no overtime) keeps plain full time over an extra-time label.
+  const { periodRank } = await import("./oddspapi-parse.ts");
+  assert.ok(periodRank("fulltime", false) < periodRank("incl. extra time", false));
+  assert.ok(periodRank("fulltime incl. overtime", true) < periodRank("fulltime", true));
 });
 
 test("Bet365 links open on bet365.com.au, and bet slip links reach each price", async () => {
@@ -219,3 +223,9 @@ import { summarizeOdds as summarizeOddsFor_ } from "./oddspapi-parse.ts";
 function summarizeOddsFor(raw: unknown, map: ReturnType<typeof compactMarkets>) {
   return summarizeOddsFor_(raw, map, "bet365");
 }
+
+test("bookmakers that price a sport on regulation time are listed for it", async () => {
+  const { regulationTimeBooks } = await import("../config.ts");
+  assert.deepEqual(regulationTimeBooks("icehockey_nhl"), ["unibet"]);
+  assert.deepEqual(regulationTimeBooks("basketball_nba"), []);
+});

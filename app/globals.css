@@ -197,3 +197,6 @@ table.others tr.best td { font-weight: 600; }
 .choice-note { padding: 8px 12px; border-radius: 8px; background: var(--accent-bg); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: inherit; }
 .warn .link-btn { color: inherit; }
+
+.flag.ot { background: var(--line); color: var(--text); }
+.ot-note { margin: 0; padding: 0 16px 14px; font-size: 13px; color: var(--muted); }

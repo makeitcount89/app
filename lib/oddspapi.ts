@@ -249,6 +249,7 @@ export interface Bet365Status {
   oddsGames: number | null;
   namedGames: number | null;
   planBookmakers: string[] | null; // bookmakers your OddsPapi plan includes, from /v4/account
+  periods: string[]; // per scanned sport, the period labels of the markets used, preferred first
   oddsSummary: string[]; // what each odds response contained
 }
 
@@ -273,6 +274,7 @@ export async function addBet365(
     namedGames: null,
     planBookmakers: null,
     oddsSummary: [],
+    periods: [],
   };
   if (!status.enabled) return { results: unchanged, status };
 
@@ -338,6 +340,15 @@ export async function addBet365(
   const markets = await attempt(() => getMarkets(ids.sort((a, b) => a - b), soccer.filter((id) => ids.includes(id)).sort((a, b) => a - b)));
   if (!markets.ok) return { results: unchanged, status: { ...status, errors: [...status.errors, markets.error] } };
   status.markets = Object.keys(markets.data.map).length;
+  for (const id of new Set(sportIdOf.values())) {
+    const labels = new Map<string, number>();
+    for (const m of Object.values(markets.data.map)) {
+      if (m.sport === id) labels.set(m.period ?? "no period", Math.min(labels.get(m.period ?? "no period") ?? 9, m.rank ?? 0));
+    }
+    const name = sports.data.find((x) => x.id === id)?.name.split("|").filter(Boolean).pop() ?? `sport ${id}`;
+    const list = [...labels].sort((a, b) => a[1] - b[1]).map(([p]) => p);
+    if (list.length) status.periods.push(`${name}: ${list.join(", ")}`);
+  }
 
   // Bet365 odds, up to 5 leagues per request.
   const tids = [...new Set(tournamentOf.values())].sort((a, b) => a - b);

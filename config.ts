@@ -72,6 +72,25 @@ export const MIDDLE_MAX_LOSS_PCT = 0;
 // a tie after 60 minutes can lose both bets. Matched by sport key prefix.
 export const BACKLAY_EXCLUDED_SPORTS = ["icehockey_"];
 
+// Overtime: The Odds API's head to head, line and total markets for these
+// sports include overtime, and so do OddsPapi markets chosen for them. Arbs and
+// middles in them get an "OT" reminder to check each bookmaker settles the same
+// way. Matched by sport key prefix.
+export const OVERTIME_SPORTS = ["basketball_", "americanfootball_", "icehockey_"];
+
+// Bookmakers whose prices for a sport are regulation time only (no overtime),
+// so they can't be compared with prices that include it. Their prices for that
+// sport are left out of arbs, middles and back & lays. Key: sport key prefix;
+// value: The Odds API bookmaker keys. Unibet prices NHL on 60 minutes.
+export const REGULATION_TIME_BOOKS: Record<string, string[]> = {
+  icehockey_: ["unibet"],
+};
+
+/** Bookmaker keys to leave out for a sport because they settle on regulation time. */
+export function regulationTimeBooks(sportKey: string): string[] {
+  return Object.entries(REGULATION_TIME_BOOKS).flatMap(([prefix, books]) => (sportKey.startsWith(prefix) ? books : []));
+}
+
 // OddsPapi (Bet365 prices, set ODDSPAPI_KEY). The free plan has 250 requests a
 // month, so its odds are kept longer than The Odds API's and "Refresh odds"
 // doesn't refetch them. Overridable with ODDSPAPI_CACHE_MINUTES.

@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { BACKLAY_EXCLUDED_SPORTS, CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, SPORTS } from "../config";
+import { BACKLAY_EXCLUDED_SPORTS, CACHE_MINUTES, MARKETS, MIDDLE_MAX_LOSS_PCT, OVERTIME_SPORTS, regulationTimeBooks, SPORTS } from "../config";
 import { findArbs } from "./arbs";
 import { findMiddles, type Middle } from "./middles";
 import { findBackLays, type BackLay } from "./backlay";
@@ -52,9 +52,12 @@ export interface Scan {
   credits: KeyCredits[]; // credits left on each key that answered
   usedBackup: boolean; // some odds came from a key other than the first
   bet365: Bet365Status; // the OddsPapi source
+  overtimeSports: string[]; // titles of sports whose markets include overtime
   sample: boolean;
   error?: string;
 }
+
+const overtimeTitles = () => SPORTS.filter((s) => OVERTIME_SPORTS.some((p) => s.key.startsWith(p))).map((s) => s.title);
 
 const costOf = (regions: string) => MARKETS.length * regions.split(",").length;
 
@@ -116,7 +119,7 @@ async function fetchWithFallback(
 }
 
 function emptyScan(selected: string[], excludedBooks: string[], options: SportOption[], sample: boolean): Scan {
-  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, bet365: { enabled: oddspapiEnabled() && !sample, requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [], leagues: [], markets: null, oddsGames: null, namedGames: null, planBookmakers: null, oddsSummary: [] }, sample };
+  return { arbs: [], middles: [], backLays: [], sports: [], options, selected, bookmakers: [], excludedBooks, fetchedAt: null, credits: [], usedBackup: false, overtimeSports: overtimeTitles(), bet365: { enabled: oddspapiEnabled() && !sample, requestsLeft: null, requestLimit: null, fetchedAt: null, errors: [], leagues: [], markets: null, oddsGames: null, namedGames: null, planBookmakers: null, oddsSummary: [], periods: [] }, sample };
 }
 
 function sampleScan(selected: string[], excludedBooks: string[]): Scan {
@@ -243,10 +246,13 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     const { events, matched } = results[n];
     if (bet365.enabled && sport.oddspapi) sports[i] = { ...sports[i], bet365: matched };
     bookmakersIn(events, books);
-    arbs.push(...findArbs(events, sport.title, exclude));
-    middles.push(...findMiddles(events, sport.title, exclude, MIDDLE_MAX_LOSS_PCT));
+    // Also leave out bookmakers that price this sport on regulation time only.
+    const reg = regulationTimeBooks(sport.key);
+    const skip = reg.length ? new Set([...exclude, ...reg]) : exclude;
+    arbs.push(...findArbs(events, sport.title, skip));
+    middles.push(...findMiddles(events, sport.title, skip, MIDDLE_MAX_LOSS_PCT));
     if (!BACKLAY_EXCLUDED_SPORTS.some((p) => sport.key.startsWith(p))) {
-      backLays.push(...findBackLays(events, sport.title, exclude));
+      backLays.push(...findBackLays(events, sport.title, skip));
     }
   });
 
@@ -265,6 +271,7 @@ export async function getScan(selected: string[], excludedBooks: string[] = []):
     fetchedAt: fetchedTimes.length ? new Date(Math.min(...fetchedTimes)).toISOString() : null,
     credits: [...credits].sort(([a], [b]) => a - b).map(([i, remaining]) => ({ label: keyList[i].label, remaining })),
     usedBackup,
+    overtimeSports: overtimeTitles(),
     bet365,
     sample: false,
   };

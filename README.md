@@ -37,6 +37,14 @@ To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MA
    - `ODDSPAPI_KEY`: adds Bet365, which The Odds API doesn't return for Australia, from [OddsPapi](https://oddspapi.io). See below.
 3. Deploy.
 
+## Overtime
+
+In basketball, American football and ice hockey (`OVERTIME_SPORTS` in `config.ts`), arbs and middles only make sense if every bet settles the same way on overtime.
+
+- The Odds API's head to head, line and total markets for these sports include overtime. Bookmakers known to price a sport on regulation time only are left out of that sport's arbs, middles and back & lays: `REGULATION_TIME_BOOKS` (Unibet for NHL to start with). Add any others you find.
+- For OddsPapi (Bet365), markets labelled as including overtime are preferred over plain full-time ones in these sports. Regulation-time markets are never used. The status line at the bottom of the page shows the period labels in use.
+- Arbs and middles in these sports are marked **OT** as a reminder to check each bookmaker's rules.
+
 ## Bet365 (OddsPapi)
 
 With `ODDSPAPI_KEY` set, Bet365's head to head, line and total prices are fetched from OddsPapi and added to the scanned sports. Bet365 then appears in the Bookmakers list and in arbs, middles and back & lays like any other bookmaker.

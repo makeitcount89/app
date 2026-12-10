@@ -104,6 +104,9 @@ function BookLink({ name, link, kind, outcome }: { name: string; link?: string; 
   );
 }
 
+const OT_TITLE =
+  "Overtime: check each bookmaker's rules. Both bets must include overtime (or both be regulation time only), otherwise a game decided in overtime can lose both.";
+
 /** One line saying how far the Bet365 (OddsPapi) step got, so a missing Bet365 can be explained. */
 function bet365Summary(scan: Scan): string {
   const b = scan.bet365;
@@ -115,6 +118,7 @@ function bet365Summary(scan: Scan): string {
   }
   else if (!b.errors.length) parts.push("no leagues looked up yet;");
   if (b.markets !== null) parts.push(`${b.markets} market types recognised;`);
+  if (b.periods.length) parts.push(`periods used, preferred first: ${b.periods.join("; ")};`);
   if (b.oddsGames !== null) parts.push(`Bet365 odds for ${b.oddsGames} games, ${b.namedGames ?? 0} with team names.`);
   if (b.markets === 0) parts.push("No markets recognised, so no Bet365 prices can be read.");
   else if (b.oddsGames === 0) parts.push("OddsPapi returned no Bet365 odds for these leagues.");
@@ -165,6 +169,7 @@ function ago(iso: string | null, now: number) {
 export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct, minRefreshMinutes, oddspapiCacheMinutes }: Props) {
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const isOT = (sportTitle: string) => scan.overtimeSports.includes(sportTitle);
   const [bankroll, setBankroll] = useState(defaultBankroll);
   const [step, setStepState] = useState(rounding);
   const [pending, startTransition] = useTransition();
@@ -296,10 +301,12 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                     </span>
                   ))}
                 </span>
+                {isOT(m.sport) && <span className="flag ot" title={OT_TITLE}>OT</span>}
               </button>
               {open === m.id && (
                 <MiddleDetail middle={m} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />
               )}
+              {open === m.id && isOT(m.sport) && <p className="ot-note">{OT_TITLE}</p>}
             </li>
           ))}
         </ol>
@@ -382,8 +389,10 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
                   ))}
                 </span>
                 {a.profitPct > suspiciousPct && <span className="flag" title="Unusually high: check the odds are still live before betting">check odds</span>}
+                {isOT(a.sport) && <span className="flag ot" title={OT_TITLE}>OT</span>}
               </button>
               {open === a.id && <Detail arb={a} bankroll={bankroll} setBankroll={setBankroll} step={step} setStep={setStep} now={now} />}
+              {open === a.id && isOT(a.sport) && <p className="ot-note">{OT_TITLE}</p>}
             </li>
           ))}
         </ol>
@@ -413,6 +422,8 @@ export default function Scanner({ scan, defaultBankroll, rounding, suspiciousPct
           are highlighted. Betfair odds are shown as listed; stakes and profits allow for its commission (see
           BETFAIR_COMMISSION in config.ts). Back &amp; lay isn't shown for ice hockey, where bookmakers' 60-minute prices and
           Betfair's including-overtime market settle differently. Refresh is limited to once every {minRefreshMinutes} minutes to save API credits.
+          {" "}Arbs and middles marked OT are in sports with overtime: their prices should all include it, but check each bookmaker&apos;s
+          rules before betting. Bookmakers known to price a sport on regulation time only are left out of it (see REGULATION_TIME_BOOKS in config.ts).
           {scan.bet365.enabled &&
             ` Bet365 prices come from OddsPapi, are matched to games by team names and start time, and are refreshed every ${oddspapiCacheMinutes} minutes (Refresh odds doesn't refetch them, to save requests).`}
         </p>
