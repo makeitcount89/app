@@ -41,7 +41,7 @@ To spend fewer credits, select fewer sports, or drop `spreads`/`totals` from `MA
 
 In basketball, American football and ice hockey (`OVERTIME_SPORTS` in `config.ts`), arbs and middles only make sense if every bet settles the same way on overtime.
 
-- The Odds API's head to head, line and total markets for these sports include overtime. Bookmakers known to price a sport on regulation time only are left out of that sport's arbs, middles and back & lays: `REGULATION_TIME_BOOKS` (Unibet for NHL to start with). Add any others you find.
+- The Odds API's head to head, line and total markets for these sports include overtime. Bookmakers known to price a sport on regulation time only are left out of that sport's arbs, middles and back & lays: `REGULATION_TIME_BOOKS` (Unibet and TABtouch for NHL). Add any others you find.
 - For OddsPapi (Bet365), markets labelled as including overtime are preferred over plain full-time ones in these sports. Regulation-time markets are never used. The status line at the bottom of the page shows the period labels in use.
 - Arbs and middles in these sports are marked **OT** as a reminder to check each bookmaker's rules.
 

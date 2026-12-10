@@ -81,9 +81,9 @@ export const OVERTIME_SPORTS = ["basketball_", "americanfootball_", "icehockey_"
 // Bookmakers whose prices for a sport are regulation time only (no overtime),
 // so they can't be compared with prices that include it. Their prices for that
 // sport are left out of arbs, middles and back & lays. Key: sport key prefix;
-// value: The Odds API bookmaker keys. Unibet prices NHL on 60 minutes.
+// value: The Odds API bookmaker keys. Unibet and TABtouch price NHL on 60 minutes.
 export const REGULATION_TIME_BOOKS: Record<string, string[]> = {
-  icehockey_: ["unibet"],
+  icehockey_: ["unibet", "tabtouch"],
 };
 
 /** Bookmaker keys to leave out for a sport because they settle on regulation time. */

@@ -226,6 +226,6 @@ function summarizeOddsFor(raw: unknown, map: ReturnType<typeof compactMarkets>) 
 
 test("bookmakers that price a sport on regulation time are listed for it", async () => {
   const { regulationTimeBooks } = await import("../config.ts");
-  assert.deepEqual(regulationTimeBooks("icehockey_nhl"), ["unibet"]);
+  assert.deepEqual(regulationTimeBooks("icehockey_nhl"), ["unibet", "tabtouch"]);
   assert.deepEqual(regulationTimeBooks("basketball_nba"), []);
 });
